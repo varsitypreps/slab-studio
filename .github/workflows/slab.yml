@@ -11,9 +11,14 @@ permissions:
 
 jobs:
   test-and-build:
-    runs-on: macos-14
+    # macos-14 was retired by GitHub on 2 November 2026; macos-15 is the Apple Silicon (arm64) standard runner.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+      - name: Restore binary assets (images and app icons)
+        run: python3 .slab-assets/restore-binaries.py
+      - name: Show the runner architecture
+        run: uname -m && sw_vers
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -37,6 +42,7 @@ jobs:
         run: |
           mkdir -p dist
           cp target/release/acemusic dist/SLAB-Studio-acemusic
+          file dist/SLAB-Studio-acemusic
           ditto -c -k --keepParent dist SLAB-Studio-macos-arm64.zip
       - uses: actions/upload-artifact@v4
         with:
