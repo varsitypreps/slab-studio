@@ -1,4 +1,4 @@
-"""Logic Pro export: 24-bit 48 kHz WAV stems and mix, time-aligned from bar 1."""
+"""Logic Pro export: dry and processed 24-bit 48 kHz WAV stems, aligned from bar 1."""
 
 from __future__ import annotations
 
@@ -10,7 +10,8 @@ import numpy as np
 import soundfile as sf
 
 from .dsp.audio import RATE, as_stereo, match_length
-from .mixer import mix_stems
+from .meters import measure
+from .render import render_mix
 
 WAV24 = {"format": "WAV", "subtype": "PCM_24"}
 
@@ -28,14 +29,15 @@ def export_name(title: str, bpm, key: str, part: str) -> str:
 
 
 def write_wav24(path: Path, audio, rate: int = RATE) -> dict:
+    """Write 24-bit WAV. Samples past full scale are clipped, not turned down."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     stereo = as_stereo(audio)
     if rate != RATE:
         raise ValueError("SLAB Logic export is 48 kHz")
-    peak = float(np.max(np.abs(stereo))) if stereo.size else 0.0
-    if peak > 1.0:
-        stereo = stereo / np.float32(peak)
+    reading = measure(stereo)
+    if reading["peak"] > 1.0:
+        stereo = np.clip(stereo, -1.0, 1.0)
     sf.write(str(path), stereo, RATE, **WAV24)
     info = sf.info(str(path))
     return {
@@ -44,6 +46,8 @@ def write_wav24(path: Path, audio, rate: int = RATE) -> dict:
         "rate": int(info.samplerate),
         "channels": int(info.channels),
         "subtype": info.subtype,
+        "peak": reading["peak"],
+        "clipped": reading["clipped"] or reading["peak"] > 1.0,
     }
 
 
@@ -64,17 +68,43 @@ def read_audio(path: Path):
     return audio
 
 
-def export_logic(stems: dict, destination, title: str, bpm=None, key: str = "", channels=None, master: float = 1.0, midi_src=None) -> dict:
+def export_logic(
+    stems: dict,
+    destination,
+    title: str,
+    bpm=None,
+    key: str = "",
+    channels=None,
+    master: float = 1.0,
+    midi_src=None,
+    master_effects=None,
+    automation=None,
+    include_master: bool = True,
+    include_dry: bool = True,
+) -> dict:
     destination = Path(destination)
     destination.mkdir(parents=True, exist_ok=True)
     aligned = align_from_bar_one(stems)
-    mixed = mix_stems(aligned, channels, master)
+    mixed = render_mix(aligned, channels, master, master_effects, automation, bpm)
     written = []
+    dry_files = []
+    processed_files = []
+    length = len(mixed["mix"])
+    if include_dry:
+        for name, audio in aligned.items():
+            path = destination / export_name(title, bpm, key, f"{name}_dry")
+            item = write_wav24(path, match_length(audio, length))
+            written.append(item)
+            dry_files.append(item["file"])
     for name, audio in mixed["stems"].items():
         path = destination / export_name(title, bpm, key, name)
-        written.append(write_wav24(path, audio))
-    mix_path = destination / export_name(title, bpm, key, "mix")
-    written.append(write_wav24(mix_path, mixed["mix"]))
+        item = write_wav24(path, match_length(audio, length))
+        written.append(item)
+        processed_files.append(item["file"])
+    mix_path = None
+    if include_master:
+        mix_path = destination / export_name(title, bpm, key, "mix")
+        written.append(write_wav24(mix_path, mixed["mix"]))
     midi_path = None
     if midi_src:
         midi_src = Path(midi_src)
@@ -89,9 +119,14 @@ def export_logic(stems: dict, destination, title: str, bpm=None, key: str = "", 
         "bit_depth": 24,
         "aligned_from": "bar 1",
         "files": [item["file"] for item in written],
+        "dry": dry_files,
+        "processed": processed_files,
+        "mix": str(mix_path) if mix_path else None,
         "midi": str(midi_path) if midi_path else None,
         "meters": mixed["meters"],
-        "note": "Upstream library stems are stored as Opus. This export decodes them to lossless 24-bit WAV for Logic.",
+        "detail": mixed["detail"],
+        "clipped": mixed["clipped"],
+        "note": "Dry stems are the separated audio. Processed stems include the mixer chain, automation, and channel faders. Files are 24-bit 48 kHz WAV, lined up from bar 1.",
     }
     (destination / "slab-export.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest

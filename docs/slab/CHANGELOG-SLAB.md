@@ -1,5 +1,17 @@
 # SLAB Studio changelog
 
+## 0.2.0 — Phase 2
+
+- The stem mixer loads generated songs and imported songs after HTDemucs 6-stem separation. Demo tones stay available as a fallback.
+- One 48 kHz AudioContext is the playback clock. Every stem starts from the same time, and seek and loop stay lined up.
+- Effect previews use the same Python DSP as export. Pitch, tempo, chop, tape stop, scratch, pan, saturation, and bass have live parameter controls.
+- Chop follows the song BPM, with a beat grid.
+- Automation lanes for stem volume, pan, and the active effect parameter play back and render on export.
+- The master bus sums the stems, shows peak, RMS, and a LUFS-style reading, and holds a clip light until reset.
+- The master effect selector writes the master channel. It no longer looks up a missing stem named master.
+- Logic export writes dry and processed 24-bit 48 kHz WAV stems, optional master mix, and MIDI when the song has notes. Tempo and key stay in the file names, aligned from bar 1.
+- Phase 2 tests cover render, export, automation, clip detection, and the shared clock.
+
 ## 0.1.0 — Phase 1
 
 Based on ACE Music V1 Flash `d783cd027d0fbe971f96eefd39018a1195edb274`.

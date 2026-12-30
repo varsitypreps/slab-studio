@@ -1,16 +1,52 @@
 /* SLAB Studio chrome: theme switch, stem mixer, private library, about. */
 const STEMS = ["vocals", "drums", "bass", "guitar", "piano", "other"];
 const EFFECTS = ["pitch", "stretch", "screw", "chop", "tape_stop", "spin_up", "scratch", "pan", "saturate", "bass"];
+const FX_PARAMS = {
+  pitch: [{key: "semitones", label: "Semitones", min: -12, max: 12, step: 1, value: 0}],
+  stretch: [{key: "ratio", label: "Length", min: 0.5, max: 2, step: 0.01, value: 1}],
+  screw: [{key: "speed", label: "Speed", min: 0.5, max: 1, step: 0.01, value: 0.75}],
+  chop: [
+    {key: "repeats", label: "Repeats", min: 1, max: 8, step: 1, value: 2},
+    {key: "division", label: "Grid", min: 0.0625, max: 1, step: 0.0625, value: 0.5},
+    {key: "start_beat", label: "Start beat", min: 0, max: 16, step: 0.25, value: 0},
+  ],
+  tape_stop: [{key: "seconds", label: "Seconds", min: 0.2, max: 4, step: 0.05, value: 1.2}],
+  spin_up: [{key: "seconds", label: "Seconds", min: 0.2, max: 4, step: 0.05, value: 1.2}],
+  scratch: [{key: "cycles", label: "Cycles", min: 1, max: 12, step: 1, value: 4}],
+  pan: [{key: "position", label: "Place", min: -1, max: 1, step: 0.01, value: 0}],
+  saturate: [{key: "drive", label: "Drive", min: 1, max: 6, step: 0.05, value: 1.8}],
+  bass: [{key: "gain_db", label: "Bass dB", min: 0, max: 12, step: 0.1, value: 4}],
+};
+const GRID = [
+  {label: "1/4", value: 1},
+  {label: "1/8", value: 0.5},
+  {label: "1/16", value: 0.25},
+  {label: "1/32", value: 0.125},
+];
+
+function blankChannel() {
+  return {volume: 0.85, pan: 0, mute: false, solo: false, effect: "", params: {}};
+}
 
 const state = {
   candy: localStorage.getItem("slab-candy") || "purple",
-  channels: Object.fromEntries(STEMS.map((name) => [name, {volume: 0.85, pan: 0, mute: false, solo: false, effect: ""}])),
+  channels: Object.fromEntries(STEMS.map((name) => [name, blankChannel()])),
+  masterChannel: {effect: "", params: {}},
   master: 0.9,
   playing: false,
+  song: null,
+  demo: false,
+  selected: "vocals",
+  automation: {},
+  lane: "volume",
+  clipHeld: false,
+  includeMaster: true,
   nodes: null,
 };
 
 function $(id) { return document.getElementById(id); }
+
+function engine() { return window.SlabEngine; }
 
 function applyCandy(name) {
   state.candy = name;
@@ -83,7 +119,7 @@ function openPanel(name) {
 
 function closePanel() {
   $("slab-panel")?.classList.remove("open");
-  stopDemo();
+  stopPlayback(false);
 }
 
 function drawAbout(panel) {
@@ -175,149 +211,683 @@ function wheelSvg() {
   </svg>`;
 }
 
-function drawMixer(panel) {
+function songBpm() {
+  return Number(state.song?.bpm) || 72;
+}
+
+function effectChain(channel, bpm) {
+  if (!channel?.effect) return [];
+  const params = {...(channel.params || {})};
+  if (channel.effect === "chop" && params.bpm == null) params.bpm = bpm;
+  return [{effect: channel.effect, params}];
+}
+
+function lanesFor(name) {
+  if (!state.automation[name]) state.automation[name] = {};
+  return state.automation[name];
+}
+
+function mixerPayload() {
+  const bpm = songBpm();
+  const channels = {};
+  for (const name of STEMS) {
+    const ch = state.channels[name];
+    channels[name] = {
+      volume: ch.volume,
+      pan: ch.pan,
+      mute: ch.mute,
+      solo: ch.solo,
+      effect: ch.effect,
+      params: ch.params,
+      effects: effectChain(ch, bpm),
+    };
+  }
+  return {
+    song: state.song?.id || "",
+    demo: state.demo,
+    title: state.song?.title || "Demo slab",
+    bpm,
+    key: state.song?.key || "",
+    channels,
+    master: state.master,
+    master_effect: state.masterChannel.effect,
+    master_params: state.masterChannel.params,
+    master_effects: effectChain(state.masterChannel, bpm),
+    automation: state.automation,
+    include_master: state.includeMaster,
+  };
+}
+
+async function drawMixer(panel) {
   panel.innerHTML = `<button type="button" class="quiet" id="slab-close">Close</button>
     <h2 class="slab-neon">Stem mixer</h2>
-    <p class="slab-lead">Each stem has a chrome fader, elbow-wheel pan, mute, solo, meter, and an effects slot. Export writes 24-bit 48 kHz WAV files for Logic, lined up from bar 1.</p>
+    <p class="slab-lead">Load a generated or imported song. Every stem starts on one clock. Effects preview with the same DSP that Logic export writes.</p>
+    <div class="slab-songbar">
+      <label>Song <select id="slab-song"></select></label>
+      <button type="button" id="slab-load">Load stems</button>
+      <label class="slab-file">Import song <input type="file" id="slab-song-file" accept="audio/*"></label>
+      <button type="button" id="slab-separate">Separate HTDemucs 6s</button>
+      <button type="button" id="slab-demo">Demo stems</button>
+      <span id="slab-song-status" class="figures"></span>
+    </div>
+    <div class="slab-transport">
+      <button type="button" class="primary" id="slab-play">Play</button>
+      <button type="button" id="slab-stop">Stop</button>
+      <label class="slab-loop"><input type="checkbox" id="slab-loop"> Loop</label>
+      <input type="range" id="slab-seek" min="0" max="1" step="0.01" value="0" aria-label="Seek">
+      <span id="slab-time" class="figures">0.00</span>
+      <span id="slab-tempo" class="figures"></span>
+    </div>
     <div class="slab-mixer" id="slab-mixer"></div>
+    <div class="slab-desk" id="slab-desk"></div>
     <div class="slab-actions">
-      <button type="button" class="primary" id="slab-play">Play demo stems</button>
+      <label class="slab-loop"><input type="checkbox" id="slab-master-file" checked> Include master mix</label>
       <button type="button" id="slab-export">Export for Logic</button>
+      <button type="button" id="slab-clip-reset">Reset clip</button>
       <span id="slab-export-status" class="figures"></span>
-    </div>`;
+    </div>
+    <div class="slab-master-readout figures" id="slab-master-readout">Peak — · RMS — · LUFS — · Clip clear</div>`;
   $("slab-close").onclick = closePanel;
   const mixer = $("slab-mixer");
   mixer.append(...STEMS.map((name) => strip(name, false)), strip("master", true));
-  $("slab-play").onclick = () => (state.playing ? stopDemo() : playDemo());
-  $("slab-export").onclick = exportDemo;
+  $("slab-play").onclick = () => (state.playing ? pausePlayback() : playLoaded());
+  $("slab-stop").onclick = () => stopPlayback(true);
+  $("slab-loop").onchange = (event) => {
+    if (state.nodes) state.nodes.loop = event.target.checked;
+    if (state.playing) startSources(currentPosition());
+  };
+  $("slab-seek").oninput = (event) => {
+    const next = Number(event.target.value) * (state.nodes?.duration || 0);
+    if (state.playing) startSources(next);
+    else if (state.nodes) state.nodes.offset = next;
+    paintTime();
+  };
+  $("slab-load").onclick = () => loadSelectedSong();
+  $("slab-demo").onclick = () => loadDemo();
+  $("slab-separate").onclick = () => separateCurrent();
+  $("slab-song-file").onchange = (event) => importAndSeparate(event.target.files[0]);
+  $("slab-export").onclick = exportLoaded;
+  $("slab-clip-reset").onclick = () => { state.clipHeld = false; paintMaster(); };
+  $("slab-master-file").onchange = (event) => { state.includeMaster = event.target.checked; };
+  drawDesk();
+  await refreshSongs();
+  const ready = [...($("slab-song")?.options || [])].find((option) => option.dataset.ready === "1");
+  if (ready) {
+    $("slab-song").value = ready.value;
+    await loadSelectedSong();
+  }
 }
 
 function strip(name, master) {
   const node = document.createElement("div");
   node.className = `slab-strip${master ? " master" : ""}`;
-  const ch = master ? {volume: state.master, pan: 0} : state.channels[name];
+  node.dataset.strip = name;
+  const ch = master ? {volume: state.master, pan: 0, effect: state.masterChannel.effect} : state.channels[name];
   node.innerHTML = `<h3>${name}</h3>
     ${master ? "" : `<div class="slab-knob" data-pan="${name}" title="Pan">${wheelSvg()}<i></i></div>`}
     <div class="slab-fader-row">
       <input class="slab-fader" data-fader="${name}" type="range" min="0" max="1" step="0.01" value="${ch.volume}" aria-label="${name} volume">
       <div class="slab-meter" aria-hidden="true"><b data-meter="${name}"></b></div>
     </div>
-    ${master ? "" : `<div class="slab-keys"><button type="button" data-mute="${name}" aria-pressed="${ch.mute}">M</button><button type="button" data-solo="${name}" aria-pressed="${ch.solo}">S</button></div>
-    <select class="slab-fx" data-fx="${name}" aria-label="${name} effect"><option value="">No effect</option>${EFFECTS.map((fx) => `<option ${ch.effect === fx ? "selected" : ""}>${fx}</option>`).join("")}</select>`}`;
+    ${master ? `<div class="slab-clip" data-clip="master" title="Clip">CLIP</div>` : `<div class="slab-keys"><button type="button" data-mute="${name}" aria-pressed="${state.channels[name].mute}">M</button><button type="button" data-solo="${name}" aria-pressed="${state.channels[name].solo}">S</button></div>`}
+    <select class="slab-fx" data-fx="${name}" aria-label="${name} effect"><option value="">No effect</option>${EFFECTS.map((fx) => `<option value="${fx}" ${ch.effect === fx ? "selected" : ""}>${fx}</option>`).join("")}</select>`;
+  node.addEventListener("click", () => {
+    state.selected = name;
+    drawDesk();
+  });
   node.querySelector(`[data-fader="${name}"]`).oninput = (event) => {
     const value = Number(event.target.value);
-    if (master) state.master = value; else state.channels[name].volume = value;
+    if (master) state.master = value;
+    else {
+      state.channels[name].volume = value;
+      dropLanePoint(name, "volume", value);
+    }
     applyGains();
+    queueMasterPreview();
   };
   const knob = node.querySelector(`[data-pan="${name}"]`);
   if (knob) {
+    knob.querySelector("i").style.transform = `rotate(${state.channels[name].pan * 120}deg)`;
     const setPan = (clientX) => {
       const box = knob.getBoundingClientRect();
       const pan = Math.max(-1, Math.min(1, ((clientX - box.left) / box.width) * 2 - 1));
       state.channels[name].pan = pan;
       knob.querySelector("i").style.transform = `rotate(${pan * 120}deg)`;
+      dropLanePoint(name, "pan", pan);
       applyGains();
+      queueMasterPreview();
     };
     knob.onpointerdown = (event) => { knob.setPointerCapture(event.pointerId); setPan(event.clientX); };
     knob.onpointermove = (event) => { if (event.buttons) setPan(event.clientX); };
   }
   node.querySelector(`[data-mute="${name}"]`)?.addEventListener("click", (event) => {
+    event.stopPropagation();
     state.channels[name].mute = !state.channels[name].mute;
     event.currentTarget.setAttribute("aria-pressed", String(state.channels[name].mute));
     applyGains();
+    queueMasterPreview();
   });
   node.querySelector(`[data-solo="${name}"]`)?.addEventListener("click", (event) => {
+    event.stopPropagation();
     state.channels[name].solo = !state.channels[name].solo;
     event.currentTarget.setAttribute("aria-pressed", String(state.channels[name].solo));
     applyGains();
+    queueMasterPreview();
   });
   node.querySelector(`[data-fx="${name}"]`)?.addEventListener("change", (event) => {
-    state.channels[name].effect = event.target.value;
+    event.stopPropagation();
+    const channel = engine().channelFor(state, name);
+    if (!channel) return;
+    channel.effect = event.target.value;
+    channel.params = defaultParams(channel.effect);
+    state.selected = name;
+    drawDesk();
+    queuePreview(name);
   });
   return node;
 }
 
-function applyGains() {
-  if (!state.nodes) return;
-  const solo = STEMS.some((name) => state.channels[name].solo);
-  for (const name of STEMS) {
-    const ch = state.channels[name];
-    const silent = ch.mute || (solo && !ch.solo);
-    state.nodes.gains[name].gain.value = silent ? 0 : ch.volume * state.master;
-    state.nodes.pans[name].pan.value = ch.pan;
+function defaultParams(effect) {
+  const params = {};
+  for (const spec of FX_PARAMS[effect] || []) params[spec.key] = spec.value;
+  if (effect === "chop") params.bpm = songBpm();
+  return params;
+}
+
+function drawDesk() {
+  const desk = $("slab-desk");
+  if (!desk) return;
+  const name = state.selected;
+  const channel = engine().channelFor(state, name) || state.masterChannel;
+  const specs = FX_PARAMS[channel.effect] || [];
+  const lanes = name === "master" ? (state.automation.master || {}) : lanesFor(name);
+  desk.innerHTML = `
+    <div class="slab-params">
+      <b>${escapeHtml(name)}</b>
+      <span class="figures">${channel.effect || "no effect"} · ${songBpm()} BPM</span>
+      ${specs.map((spec) => `<label>${spec.label}
+        <input type="range" data-param="${spec.key}" min="${spec.min}" max="${spec.max}" step="${spec.step}" value="${channel.params?.[spec.key] ?? spec.value}">
+        <span data-param-value="${spec.key}">${channel.params?.[spec.key] ?? spec.value}</span></label>`).join("")}
+      ${channel.effect === "chop" ? `<label>Grid <select id="slab-grid">${GRID.map((item) => `<option value="${item.value}" ${Number(channel.params?.division) === item.value ? "selected" : ""}>${item.label}</option>`).join("")}</select></label>` : ""}
+    </div>
+    <div class="slab-auto">
+      <label>Lane <select id="slab-lane">
+        <option value="volume">Volume</option>
+        <option value="pan">Pan</option>
+        <option value="fx">Effect</option>
+      </select></label>
+      <button type="button" id="slab-drop">Drop point</button>
+      <button type="button" id="slab-clear-lane">Clear lane</button>
+      <div class="slab-points" id="slab-points"></div>
+    </div>`;
+  $("slab-lane").value = state.lane;
+  $("slab-lane").onchange = (event) => { state.lane = event.target.value; paintPoints(); };
+  $("slab-drop").onclick = () => {
+    const lane = state.lane;
+    const value = lane === "volume" ? (name === "master" ? state.master : state.channels[name]?.volume ?? 1)
+      : lane === "pan" ? (state.channels[name]?.pan ?? 0)
+      : Number(channel.params?.[primaryKey(channel.effect)] ?? 0);
+    dropLanePoint(name, lane, value, true);
+    paintPoints();
+    applyGains();
+    queuePreview(name);
+  };
+  $("slab-clear-lane").onclick = () => {
+    const target = name === "master" ? (state.automation.master ||= {}) : lanesFor(name);
+    if (state.lane === "fx") target.fx = {};
+    else target[state.lane] = [];
+    paintPoints();
+    applyGains();
+    queuePreview(name);
+  };
+  desk.querySelectorAll("[data-param]").forEach((input) => {
+    input.oninput = (event) => {
+      const key = event.target.dataset.param;
+      const value = Number(event.target.value);
+      channel.params[key] = value;
+      const label = desk.querySelector(`[data-param-value="${key}"]`);
+      if (label) label.textContent = String(value);
+      if (state.lane === "fx") dropLanePoint(name, "fx", value);
+      queuePreview(name);
+    };
+  });
+  $("slab-grid")?.addEventListener("change", (event) => {
+    channel.params.division = Number(event.target.value);
+    const slider = desk.querySelector('[data-param="division"]');
+    if (slider) slider.value = event.target.value;
+    queuePreview(name);
+  });
+  paintPoints();
+}
+
+function primaryKey(effect) {
+  return (FX_PARAMS[effect] || [])[0]?.key;
+}
+
+function dropLanePoint(name, lane, value, force) {
+  const target = name === "master" ? (state.automation.master ||= {}) : lanesFor(name);
+  const key = lane === "fx" ? "fx" : lane;
+  const existing = lane === "fx" ? (target.fx?.[primaryKey(engine().channelFor(state, name)?.effect)] || []) : (target[key] || []);
+  if (!force && !existing.length) return;
+  const point = {t: Number(currentPosition().toFixed(3)), v: Number(value)};
+  if (lane === "fx") {
+    const param = primaryKey(engine().channelFor(state, name)?.effect);
+    if (!param) return;
+    target.fx ||= {};
+    target.fx[param] = [...(target.fx[param] || []).filter((item) => item.t !== point.t), point];
+  } else {
+    target[key] = [...(target[key] || []).filter((item) => item.t !== point.t), point];
   }
 }
 
-async function playDemo() {
+function paintPoints() {
+  const box = $("slab-points");
+  if (!box) return;
+  const name = state.selected;
+  const target = name === "master" ? (state.automation.master || {}) : (state.automation[name] || {});
+  const param = primaryKey(engine().channelFor(state, name)?.effect);
+  const points = state.lane === "fx" ? (target.fx?.[param] || []) : (target[state.lane] || []);
+  box.innerHTML = points.length
+    ? points.map((point) => `<span class="figures">${point.t.toFixed(2)}s → ${point.v}</span>`).join("")
+    : `<span class="figures">No points. The fader or knob plays straight through.</span>`;
+}
+
+async function refreshSongs() {
+  const select = $("slab-song");
+  if (!select) return;
+  const data = await fetch("/api/slab/songs").then((r) => r.json()).catch(() => ({songs: []}));
+  select.innerHTML = (data.songs || []).map((song) => `<option value="${song.id}" data-ready="${song.ready ? "1" : "0"}">${escapeHtml(song.title)} · ${song.ready ? "stems ready" : (song.stems_status || "no stems")}</option>`).join("") || `<option value="">No songs yet</option>`;
+}
+
+async function loadSelectedSong() {
+  const id = $("slab-song")?.value;
+  if (!id) return;
+  const status = $("slab-song-status");
+  status.textContent = "Loading stems…";
+  const song = await fetch(`/api/slab/songs/${id}`).then((r) => r.json());
+  if (!song.ready) {
+    state.song = song;
+    state.demo = false;
+    status.textContent = "This song has no stems yet. Separate it with HTDemucs 6s.";
+    paintTempo();
+    return;
+  }
+  await loadStemSet(song, false);
+}
+
+async function loadDemo() {
+  const demo = await fetch("/api/slab/demo").then((r) => r.json());
+  await loadStemSet({id: "", title: demo.title, bpm: demo.bpm, key: demo.key, ready: true}, true);
+}
+
+async function loadStemSet(song, demo) {
+  stopPlayback(true);
+  const status = $("slab-song-status");
+  status.textContent = "Decoding stems…";
+  const ctx = ensureContext();
+  const buffers = {};
+  let frames = 0;
+  for (const name of STEMS) {
+    const url = demo ? `/api/slab/demo/${name}.wav` : `/api/slab/songs/${song.id}/stems/${name}.wav`;
+    const wav = await fetch(url).then((r) => {
+      if (!r.ok) throw new Error(`Could not load ${name}`);
+      return r.arrayBuffer();
+    });
+    buffers[name] = await ctx.decodeAudioData(wav.slice(0));
+    frames = Math.max(frames, buffers[name].length);
+  }
+  for (const name of STEMS) buffers[name] = padBuffer(ctx, buffers[name], frames);
+  state.song = song;
+  state.demo = demo;
+  state.automation = {};
+  ensureGraph(ctx);
+  state.nodes.buffers = buffers;
+  state.nodes.dry = {...buffers};
+  state.nodes.duration = frames / ctx.sampleRate;
+  state.nodes.offset = 0;
+  $("slab-seek").max = String(state.nodes.duration || 1);
+  status.textContent = `${song.title} · ${STEMS.length} stems loaded`;
+  paintTempo();
+  paintTime();
+  drawDesk();
+}
+
+function padBuffer(ctx, buffer, frames) {
+  if (buffer.length === frames && buffer.sampleRate === ctx.sampleRate) return buffer;
+  const out = ctx.createBuffer(2, frames, ctx.sampleRate);
+  for (let channel = 0; channel < 2; channel += 1) {
+    const source = buffer.getChannelData(Math.min(channel, buffer.numberOfChannels - 1));
+    out.copyToChannel(source.subarray(0, Math.min(source.length, frames)), channel);
+  }
+  return out;
+}
+
+function ensureContext() {
+  if (state.nodes?.ctx) return state.nodes.ctx;
   const ctx = new AudioContext({sampleRate: 48000});
-  const gains = {}, pans = {}, analysers = {};
-  await fetch("/api/slab/demo").catch(() => null);
+  state.nodes = {ctx, gains: {}, pans: {}, analysers: {}, sources: {}, buffers: {}, dry: {}, duration: 0, offset: 0, origin: 0, loop: false, previewTimer: 0};
+  return ctx;
+}
+
+function ensureGraph(ctx) {
+  if (state.nodes.masterGain) return;
+  const masterGain = ctx.createGain();
+  const masterAnalyser = ctx.createAnalyser();
+  masterAnalyser.fftSize = 2048;
+  masterGain.connect(masterAnalyser).connect(ctx.destination);
+  state.nodes.masterGain = masterGain;
+  state.nodes.masterAnalyser = masterAnalyser;
   for (const name of STEMS) {
     const gain = ctx.createGain();
     const panner = ctx.createStereoPanner();
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 256;
-    gain.connect(panner).connect(analyser).connect(ctx.destination);
-    gains[name] = gain; pans[name] = panner; analysers[name] = analyser;
-    try {
-      const wav = await fetch(`/api/slab/demo/${name}.wav`).then((r) => r.arrayBuffer());
-      const buffer = await ctx.decodeAudioData(wav.slice(0));
-      const source = ctx.createBufferSource();
-      source.buffer = buffer;
-      source.loop = true;
-      source.connect(gain);
-      source.start();
-    } catch {
-      const osc = ctx.createOscillator();
-      osc.frequency.value = {vocals: 220, drums: 70, bass: 55, guitar: 330, piano: 440, other: 523}[name];
-      osc.type = name === "drums" ? "square" : "sine";
-      osc.connect(gain);
-      osc.start();
+    gain.connect(panner).connect(analyser).connect(masterGain);
+    state.nodes.gains[name] = gain;
+    state.nodes.pans[name] = panner;
+    state.nodes.analysers[name] = analyser;
+  }
+}
+
+function currentPosition() {
+  if (!state.nodes) return 0;
+  if (!state.playing) return state.nodes.offset || 0;
+  return engine().positionAt(state.nodes.origin, true, state.nodes.offset, state.nodes.duration, state.nodes.loop, state.nodes.ctx.currentTime);
+}
+
+function applyGains() {
+  if (!state.nodes?.masterGain) return;
+  const solo = STEMS.some((name) => state.channels[name].solo);
+  const now = state.nodes.ctx.currentTime;
+  const position = currentPosition();
+  for (const name of STEMS) {
+    const ch = state.channels[name];
+    const silent = ch.mute || (solo && !ch.solo);
+    const lanes = state.automation[name] || {};
+    const volume = engine().valueAt(lanes.volume, position, ch.volume);
+    const pan = engine().valueAt(lanes.pan, position, ch.pan);
+    state.nodes.gains[name].gain.setTargetAtTime(silent ? 0 : volume, now, 0.01);
+    state.nodes.pans[name].pan.setTargetAtTime(pan, now, 0.01);
+  }
+  state.nodes.masterGain.gain.setTargetAtTime(state.master, now, 0.01);
+}
+
+function stopSources() {
+  if (!state.nodes) return;
+  for (const name of STEMS) {
+    try { state.nodes.sources[name]?.stop(); } catch { /* already stopped */ }
+    state.nodes.sources[name] = null;
+  }
+  try { state.nodes.mixSource?.stop(); } catch { /* already stopped */ }
+  state.nodes.mixSource = null;
+}
+
+function startSources(offset) {
+  const nodes = state.nodes;
+  if (!nodes?.buffers || !STEMS.every((name) => nodes.buffers[name])) return;
+  stopSources();
+  const plan = engine().schedulePlan(nodes.ctx.currentTime + 0.04, offset, nodes.duration, $("slab-loop")?.checked);
+  nodes.loop = plan.loop;
+  nodes.offset = plan.offset;
+  nodes.origin = plan.when;
+  const masterFx = Boolean(state.masterChannel.effect && nodes.mixBuffer);
+  if (masterFx) {
+    const source = nodes.ctx.createBufferSource();
+    source.buffer = nodes.mixBuffer;
+    source.loop = plan.loop;
+    source.loopStart = 0;
+    source.loopEnd = Math.min(plan.loopEnd, nodes.mixBuffer.duration);
+    // The rendered master already includes the master fader and master effect.
+    source.connect(nodes.masterAnalyser);
+    source.start(plan.when, Math.min(plan.offset, Math.max(0, nodes.mixBuffer.duration - 0.001)));
+    nodes.mixSource = source;
+  } else {
+    for (const name of STEMS) {
+      const source = nodes.ctx.createBufferSource();
+      source.buffer = nodes.buffers[name];
+      source.loop = plan.loop;
+      source.loopStart = plan.loopStart;
+      source.loopEnd = plan.loopEnd;
+      source.connect(nodes.gains[name]);
+      source.start(plan.when, plan.offset);
+      nodes.sources[name] = source;
     }
   }
-  state.nodes = {ctx, gains, pans, analysers};
   state.playing = true;
-  $("slab-play").textContent = "Stop";
+  if ($("slab-play")) $("slab-play").textContent = "Pause";
   applyGains();
   meterLoop();
 }
 
-function meterLoop() {
-  if (!state.playing || !state.nodes) return;
-  const data = new Uint8Array(32);
-  let master = 0;
-  for (const name of STEMS) {
-    state.nodes.analysers[name].getByteTimeDomainData(data);
-    let peak = 0;
-    for (const v of data) peak = Math.max(peak, Math.abs(v - 128) / 128);
-    master = Math.max(master, peak);
-    const bar = document.querySelector(`[data-meter="${name}"]`);
-    if (bar) bar.style.height = `${Math.round(peak * 100)}%`;
+async function playLoaded() {
+  if (!state.nodes?.buffers || !STEMS.every((name) => state.nodes.buffers[name])) {
+    $("slab-song-status").textContent = "Load a song with stems first.";
+    return;
   }
-  const bar = document.querySelector('[data-meter="master"]');
-  if (bar) bar.style.height = `${Math.round(master * 100)}%`;
-  requestAnimationFrame(meterLoop);
+  await state.nodes.ctx.resume();
+  if (state.masterChannel.effect) await renderMasterPreview();
+  startSources(state.nodes.offset || 0);
 }
 
-function stopDemo() {
-  if (state.nodes) {
-    state.nodes.ctx.close();
-    state.nodes = null;
-  }
+function pausePlayback() {
+  if (!state.nodes) return;
+  state.nodes.offset = currentPosition();
+  stopSources();
   state.playing = false;
-  const button = $("slab-play");
-  if (button) button.textContent = "Play demo stems";
+  if ($("slab-play")) $("slab-play").textContent = "Play";
+  paintTime();
 }
 
-async function exportDemo() {
-  const status = $("slab-export-status");
-  status.textContent = "Writing Logic WAVs…";
-  const reply = await fetch("/api/slab/export-demo", {
+function stopPlayback(reset) {
+  if (!state.nodes) return;
+  stopSources();
+  state.playing = false;
+  if (reset) state.nodes.offset = 0;
+  if ($("slab-play")) $("slab-play").textContent = "Play";
+  paintTime();
+}
+
+function meterLoop() {
+  if (!state.nodes) return;
+  const data = new Float32Array(state.nodes.masterAnalyser?.fftSize || 256);
+  for (const name of STEMS) {
+    const analyser = state.nodes.analysers[name];
+    if (!analyser) continue;
+    const stem = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(stem);
+    const reading = engine().measure(stem);
+    const bar = document.querySelector(`[data-meter="${name}"]`);
+    if (bar) bar.style.height = `${Math.round(Math.min(1, reading.peak) * 100)}%`;
+  }
+  if (state.nodes.masterAnalyser) {
+    state.nodes.masterAnalyser.getFloatTimeDomainData(data);
+    const reading = engine().measure(data);
+    state.clipHeld = engine().holdClip(state.clipHeld, reading.peak);
+    const bar = document.querySelector('[data-meter="master"]');
+    if (bar) bar.style.height = `${Math.round(Math.min(1, reading.peak) * 100)}%`;
+    paintMaster(reading);
+  }
+  if (state.playing) applyGains();
+  paintTime();
+  if (state.playing && !state.nodes.loop && currentPosition() >= (state.nodes.duration || 0) - 0.02) {
+    stopPlayback(true);
+    return;
+  }
+  if (state.playing || state.clipHeld) requestAnimationFrame(meterLoop);
+}
+
+function paintMaster(reading) {
+  const lamp = document.querySelector("[data-clip='master']");
+  if (lamp) lamp.classList.toggle("hot", state.clipHeld);
+  const box = $("slab-master-readout");
+  if (!box) return;
+  const peak = reading ? reading.peak.toFixed(3) : "—";
+  const rms = reading ? reading.rms.toFixed(3) : "—";
+  const lufs = reading ? reading.lufs.toFixed(1) : "—";
+  box.textContent = `Peak ${peak} · RMS ${rms} · LUFS ${lufs} · ${state.clipHeld ? "Clip held" : "Clip clear"}`;
+}
+
+function paintTime() {
+  const time = $("slab-time");
+  const seek = $("slab-seek");
+  const position = currentPosition();
+  if (time) time.textContent = `${position.toFixed(2)}s`;
+  if (seek && state.nodes?.duration && document.activeElement !== seek) seek.value = String(position);
+}
+
+function paintTempo() {
+  const box = $("slab-tempo");
+  if (!box) return;
+  const bpm = songBpm();
+  box.textContent = `${bpm} BPM · 1/8 = ${engine().chopSlice(bpm, 0.5).toFixed(3)}s`;
+}
+
+let previewTicket = 0;
+function queuePreview(name) {
+  const ticket = ++previewTicket;
+  clearTimeout(state.nodes?.previewTimer);
+  const timer = setTimeout(() => {
+    if (ticket !== previewTicket) return;
+    if (name === "master" || state.masterChannel.effect) renderMasterPreview();
+    else renderStemPreview(name);
+  }, 160);
+  if (state.nodes) state.nodes.previewTimer = timer;
+}
+
+function queueMasterPreview() {
+  if (state.masterChannel.effect) queuePreview("master");
+}
+
+async function renderStemPreview(name) {
+  if (!state.nodes?.dry?.[name] || !STEMS.includes(name)) return;
+  const channel = state.channels[name];
+  const status = $("slab-song-status");
+  if (!channel.effect) {
+    state.nodes.buffers[name] = state.nodes.dry[name];
+    if (state.playing) startSources(currentPosition());
+    return;
+  }
+  if (status) status.textContent = `Previewing ${name} ${channel.effect}…`;
+  const lanes = state.automation[name] || {};
+  const wav = await fetch("/api/slab/preview", {
     method: "POST",
     headers: {"content-type": "application/json"},
-    body: JSON.stringify({title: "Demo Slab", bpm: 72, key: "Am", channels: state.channels, master: state.master}),
+    body: JSON.stringify({
+      song: state.song?.id || "",
+      demo: state.demo,
+      stem: name,
+      effects: effectChain(channel, songBpm()),
+      bpm: songBpm(),
+      fx: lanes.fx || {},
+    }),
+  }).then((r) => {
+    if (!r.ok) throw new Error("Preview failed");
+    return r.arrayBuffer();
+  }).catch(() => null);
+  if (!wav) {
+    if (status) status.textContent = "Effect preview failed";
+    return;
+  }
+  const decoded = await state.nodes.ctx.decodeAudioData(wav.slice(0));
+  const frames = Math.round((state.nodes.duration || decoded.duration) * state.nodes.ctx.sampleRate);
+  state.nodes.buffers[name] = padBuffer(state.nodes.ctx, decoded, frames);
+  if (status) status.textContent = `${state.song?.title || "Song"} · ${name} ${channel.effect}`;
+  if (state.playing) startSources(currentPosition());
+}
+
+async function renderMasterPreview() {
+  if (!state.masterChannel.effect || !state.nodes) {
+    if (state.nodes) state.nodes.mixBuffer = null;
+    return;
+  }
+  const status = $("slab-song-status");
+  if (status) status.textContent = "Previewing master effect…";
+  const wav = await fetch("/api/slab/preview-mix", {
+    method: "POST",
+    headers: {"content-type": "application/json"},
+    body: JSON.stringify(mixerPayload()),
+  }).then((r) => {
+    if (!r.ok) throw new Error("Master preview failed");
+    return r.arrayBuffer();
+  }).catch(() => null);
+  if (!wav) {
+    if (status) status.textContent = "Master preview failed";
+    return;
+  }
+  state.nodes.mixBuffer = await state.nodes.ctx.decodeAudioData(wav.slice(0));
+  if (status) status.textContent = `${state.song?.title || "Song"} · master ${state.masterChannel.effect}`;
+  if (state.playing) startSources(currentPosition());
+}
+
+async function separateCurrent() {
+  const id = state.song?.id || $("slab-song")?.value;
+  if (!id) return;
+  const status = $("slab-song-status");
+  status.textContent = "Separating with HTDemucs 6s…";
+  const started = await fetch(`/api/sessions/${id}/stems`, {
+    method: "POST",
+    headers: {"content-type": "application/json"},
+    body: JSON.stringify({model: "htdemucs-6s"}),
   }).then((r) => r.json()).catch((err) => ({error: String(err)}));
-  status.textContent = reply.destination ? `Wrote ${reply.destination}` : (reply.error || "Export failed");
+  if (started.error) {
+    status.textContent = started.error;
+    return;
+  }
+  for (let i = 0; i < 180; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const stems = await fetch(`/api/sessions/${id}/stems`).then((r) => r.json()).catch(() => ({}));
+    if (stems.status === "complete") {
+      await refreshSongs();
+      $("slab-song").value = id;
+      await loadSelectedSong();
+      return;
+    }
+    if (stems.status === "failed") {
+      status.textContent = stems.error || "Separation failed";
+      return;
+    }
+    status.textContent = `Separating… ${stems.progress?.done || 0}/${stems.progress?.total || "?"}`;
+  }
+  status.textContent = "Separation is still running. Load the song again when it finishes.";
+}
+
+async function importAndSeparate(file) {
+  if (!file) return;
+  const status = $("slab-song-status");
+  status.textContent = "Importing song…";
+  const uploaded = await fetch("/api/library/upload", {
+    method: "POST",
+    headers: {"X-Filename": encodeURIComponent(file.name)},
+    body: file,
+  }).then((r) => r.json()).catch((err) => ({error: String(err)}));
+  if (!uploaded.id) {
+    status.textContent = uploaded.error || "Import failed";
+    return;
+  }
+  state.song = {id: uploaded.id, title: uploaded.song?.title || file.name};
+  await refreshSongs();
+  if ($("slab-song")) $("slab-song").value = uploaded.id;
+  await separateCurrent();
+}
+
+async function exportLoaded() {
+  const status = $("slab-export-status");
+  if (!state.song && !state.demo) {
+    status.textContent = "Load stems before export";
+    return;
+  }
+  status.textContent = "Writing dry and processed Logic WAVs…";
+  const reply = await fetch("/api/slab/export", {
+    method: "POST",
+    headers: {"content-type": "application/json"},
+    body: JSON.stringify(mixerPayload()),
+  }).then((r) => r.json()).catch((err) => ({error: String(err)}));
+  if (!reply.destination) {
+    status.textContent = reply.error || "Export failed";
+    return;
+  }
+  const clip = reply.manifest?.clipped ? " · master clipped" : "";
+  status.textContent = `Wrote ${reply.destination}${clip}`;
 }
 
 function boot() {

@@ -1,5 +1,5 @@
-//! SLAB Studio routes: defaults, private library, demo stems, and Logic export.
-use super::api::Reply;
+//! SLAB Studio routes: defaults, library, real song stems, preview, and Logic export.
+use super::{api::Reply, valid_id, App};
 use anyhow::{Context, Result, bail};
 use base64::{Engine, prelude::BASE64_STANDARD};
 use serde_json::{Value, json};
@@ -7,6 +7,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::Command,
+    time::SystemTime,
 };
 
 const STEMS: [&str; 6] = ["vocals", "drums", "bass", "guitar", "piano", "other"];
@@ -47,16 +48,186 @@ fn run_slab(args: &[&str]) -> Result<Value> {
     serde_json::from_str(text.trim()).context("SLAB helper did not return JSON")
 }
 
+fn read_json(path: &Path) -> Value {
+    fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or(Value::Null)
+}
+
+fn song_meta(directory: &Path) -> (Option<f64>, String) {
+    let mut bpm = None;
+    let mut key = String::new();
+    let Ok(text) = fs::read_to_string(directory.join("events.jsonl")) else {
+        return (bpm, key);
+    };
+    for line in text.lines() {
+        let Ok(event) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if event["event"] != "metadata" {
+            continue;
+        }
+        if let Some(value) = event["metadata"]["bpm"].as_f64() {
+            bpm = Some(value);
+        }
+        if let Some(value) = event["metadata"]["keyscale"].as_str() {
+            key = value.to_string();
+        }
+    }
+    (bpm, key)
+}
+
+fn stem_names(directory: &Path) -> Vec<String> {
+    let record = read_json(&directory.join("stems.json"));
+    let mut names = Vec::new();
+    if let Some(stems) = record["stems"].as_array() {
+        for stem in stems {
+            if let Some(name) = stem["name"].as_str() {
+                if STEMS.contains(&name) && directory.join("stems").join(format!("{name}.opus")).is_file()
+                {
+                    names.push(name.to_string());
+                }
+            }
+        }
+    }
+    names
+}
+
+fn midi_path(directory: &Path) -> Option<PathBuf> {
+    let notes = directory.join("notes");
+    if let Ok(entries) = fs::read_dir(&notes) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) == Some("mid") {
+                return Some(path);
+            }
+        }
+    }
+    if let Ok(entries) = fs::read_dir(directory) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|ext| ext.to_str()) == Some("mid") {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+fn song_summary(app: &App, id: &str) -> Result<Value> {
+    if !valid_id(id) {
+        bail!("Not found");
+    }
+    let directory = app.root.join(id);
+    if !directory.is_dir() {
+        bail!("Not found");
+    }
+    let song = read_json(&directory.join("song.json"));
+    let stems = read_json(&directory.join("stems.json"));
+    let (bpm, key) = song_meta(&directory);
+    let names = stem_names(&directory);
+    Ok(json!({
+        "id": id,
+        "title": song["title"].as_str().unwrap_or(id),
+        "bpm": bpm,
+        "key": key,
+        "stems_status": stems["status"].as_str().unwrap_or("none"),
+        "stems": names,
+        "ready": names.len() == STEMS.len(),
+        "midi": midi_path(&directory).is_some(),
+    }))
+}
+
+fn list_songs(app: &App) -> Result<Value> {
+    let mut songs = Vec::new();
+    if app.root.is_dir() {
+        for entry in fs::read_dir(&app.root)? {
+            let entry = entry?;
+            let id = entry.file_name().to_string_lossy().into_owned();
+            if valid_id(&id) && entry.path().is_dir() {
+                songs.push(song_summary(app, &id)?);
+            }
+        }
+    }
+    songs.sort_by(|a, b| {
+        a["title"]
+            .as_str()
+            .unwrap_or("")
+            .cmp(b["title"].as_str().unwrap_or(""))
+    });
+    Ok(json!({"songs": songs}))
+}
+
+fn newer(source: &Path, dest: &Path) -> bool {
+    let stamp = |path: &Path| {
+        fs::metadata(path)
+            .and_then(|meta| meta.modified())
+            .unwrap_or(SystemTime::UNIX_EPOCH)
+    };
+    !dest.is_file() || stamp(source) > stamp(dest)
+}
+
+fn decode_to_wav(source: &Path, dest: &Path) -> Result<()> {
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    run_slab(&[
+        "decode",
+        source.to_str().context("stem path")?,
+        dest.to_str().context("wav path")?,
+    ])?;
+    Ok(())
+}
+
+fn song_stem_wav(app: &App, id: &str, name: &str) -> Result<PathBuf> {
+    if !valid_id(id) || !STEMS.contains(&name) {
+        bail!("Not found");
+    }
+    let directory = app.root.join(id);
+    let opus = directory.join("stems").join(format!("{name}.opus"));
+    if !opus.is_file() {
+        bail!("No stem {name}. Separate the song first");
+    }
+    let wav = directory.join("slab-wav").join(format!("{name}.wav"));
+    if newer(&opus, &wav) {
+        decode_to_wav(&opus, &wav)?;
+    }
+    Ok(wav)
+}
+
+fn demo_stem_wav(name: &str) -> Result<PathBuf> {
+    if !STEMS.contains(&name) {
+        bail!("Not found");
+    }
+    let dir = ensure_demo()?;
+    let file = dir.join(format!("{name}.wav"));
+    if !file.is_file() {
+        bail!("Not found");
+    }
+    Ok(file)
+}
+
+fn source_wav(app: &App, data: &Value, stem: &str) -> Result<PathBuf> {
+    if data["demo"] == true {
+        return demo_stem_wav(stem);
+    }
+    let id = data["song"].as_str().unwrap_or("");
+    song_stem_wav(app, id, stem)
+}
+
 fn mixer_channels(data: &Value) -> Value {
     let mut channels = serde_json::Map::new();
     let source = data.get("channels").cloned().unwrap_or(json!({}));
     for name in STEMS {
         let ch = source.get(name).cloned().unwrap_or(json!({}));
         let effect = ch.get("effect").and_then(Value::as_str).unwrap_or("");
-        let effects = if effect.is_empty() {
+        let effects = if let Some(list) = ch.get("effects").cloned() {
+            list
+        } else if effect.is_empty() {
             json!([])
         } else {
-            json!([{"effect": effect, "params": {}}])
+            json!([{"effect": effect, "params": ch.get("params").cloned().unwrap_or(json!({}))}])
         };
         channels.insert(
             name.into(),
@@ -65,11 +236,23 @@ fn mixer_channels(data: &Value) -> Value {
                 "pan": ch.get("pan").and_then(Value::as_f64).unwrap_or(0.0),
                 "mute": ch.get("mute").and_then(Value::as_bool).unwrap_or(false),
                 "solo": ch.get("solo").and_then(Value::as_bool).unwrap_or(false),
-                "effects": ch.get("effects").cloned().unwrap_or(effects),
+                "effects": effects,
             }),
         );
     }
     Value::Object(channels)
+}
+
+fn master_effects(data: &Value) -> Value {
+    if let Some(list) = data.get("master_effects") {
+        return list.clone();
+    }
+    let effect = data["master_effect"].as_str().unwrap_or("");
+    if effect.is_empty() {
+        json!([])
+    } else {
+        json!([{"effect": effect, "params": data.get("master_params").cloned().unwrap_or(json!({}))}])
+    }
 }
 
 fn ensure_demo() -> Result<PathBuf> {
@@ -82,10 +265,128 @@ fn ensure_demo() -> Result<PathBuf> {
     Ok(dir)
 }
 
-pub(super) fn route(method: &str, path: &str, data: &Value) -> Result<Reply> {
+fn write_spec(path: &Path, spec: &Value) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(path, serde_json::to_vec_pretty(spec)?)?;
+    Ok(())
+}
+
+fn preview_stem(app: &App, data: &Value) -> Result<Reply> {
+    let stem = data["stem"].as_str().unwrap_or("");
+    let input = source_wav(app, data, stem)?;
+    let output = std::env::temp_dir().join(format!("slab-preview-{}.wav", uuid::Uuid::new_v4()));
+    let spec = json!({
+        "input": input,
+        "effects": data.get("effects").cloned().unwrap_or(json!([])),
+        "bpm": data.get("bpm").cloned().unwrap_or(Value::Null),
+        "fx": data.get("fx").cloned().unwrap_or(json!({})),
+    });
+    let spec_path = output.with_extension("json");
+    write_spec(&spec_path, &spec)?;
+    let rendered = run_slab(&[
+        "preview",
+        spec_path.to_str().context("preview spec")?,
+        output.to_str().context("preview wav")?,
+    ]);
+    let _ = fs::remove_file(&spec_path);
+    rendered?;
+    Ok(Reply::file(output, "audio/wav", true))
+}
+
+fn song_stem_map(app: &App, data: &Value) -> Result<Value> {
+    let mut stems = serde_json::Map::new();
+    if data["demo"] == true {
+        let dir = ensure_demo()?;
+        for name in STEMS {
+            stems.insert(name.into(), json!(dir.join(format!("{name}.wav"))));
+        }
+        return Ok(Value::Object(stems));
+    }
+    let id = data["song"].as_str().unwrap_or("");
+    for name in STEMS {
+        stems.insert(name.into(), json!(song_stem_wav(app, id, name)?));
+    }
+    Ok(Value::Object(stems))
+}
+
+fn preview_mix(app: &App, data: &Value) -> Result<Reply> {
+    let output = std::env::temp_dir().join(format!("slab-mix-{}.wav", uuid::Uuid::new_v4()));
+    let spec = json!({
+        "stems": song_stem_map(app, data)?,
+        "channels": mixer_channels(data),
+        "master": data["master"].as_f64().unwrap_or(0.9),
+        "master_effects": master_effects(data),
+        "automation": data.get("automation").cloned().unwrap_or(json!({})),
+        "bpm": data.get("bpm").cloned().unwrap_or(Value::Null),
+    });
+    let spec_path = output.with_extension("json");
+    write_spec(&spec_path, &spec)?;
+    let rendered = run_slab(&[
+        "preview-mix",
+        spec_path.to_str().context("mix spec")?,
+        output.to_str().context("mix wav")?,
+    ]);
+    let _ = fs::remove_file(&spec_path);
+    rendered?;
+    Ok(Reply::file(output, "audio/wav", true))
+}
+
+fn export_song(app: &App, data: &Value) -> Result<Reply> {
+    let title = data["title"].as_str().unwrap_or("Song");
+    let key = data["key"].as_str().unwrap_or("");
+    let bpm = data["bpm"].as_f64();
+    let destination = support_dir()
+        .join("exports")
+        .join(title.replace('/', "-"));
+    fs::create_dir_all(&destination)?;
+    let midi = if data["demo"] == true {
+        None
+    } else {
+        let id = data["song"].as_str().unwrap_or("");
+        if !valid_id(id) {
+            bail!("Choose a song to export");
+        }
+        midi_path(&app.root.join(id))
+    };
+    let spec = json!({
+        "stems": song_stem_map(app, data)?,
+        "destination": destination,
+        "title": title,
+        "bpm": bpm,
+        "key": key,
+        "channels": mixer_channels(data),
+        "master": data["master"].as_f64().unwrap_or(0.9),
+        "master_effects": master_effects(data),
+        "automation": data.get("automation").cloned().unwrap_or(json!({})),
+        "include_master": data.get("include_master").and_then(Value::as_bool).unwrap_or(true),
+        "include_dry": true,
+        "midi": midi,
+    });
+    let spec_path = destination.join("slab-export-spec.json");
+    write_spec(&spec_path, &spec)?;
+    let manifest = run_slab(&["export", spec_path.to_str().context("spec path")?])?;
+    Reply::json(json!({
+        "destination": destination,
+        "manifest": manifest,
+    }))
+}
+
+pub(super) fn route(app: &App, method: &str, path: &str, data: &Value) -> Result<Reply> {
     match (method, path) {
         ("GET", "/api/slab/defaults") => Reply::json(run_slab(&["defaults"])?),
         ("GET", "/api/slab/library") => Reply::json(run_slab(&["library-browse"])?),
+        ("GET", "/api/slab/songs") => Reply::json(list_songs(app)?),
+        ("GET", path) if path.starts_with("/api/slab/songs/") => {
+            let rest = path.trim_start_matches("/api/slab/songs/");
+            if let Some((id, stem)) = rest.split_once("/stems/") {
+                let name = stem.trim_end_matches(".wav");
+                let file = song_stem_wav(app, id, name)?;
+                return Ok(Reply::file(file, "audio/wav", false));
+            }
+            Reply::json(song_summary(app, rest)?)
+        }
         ("POST", "/api/slab/library/import") => {
             let filename = data["filename"].as_str().unwrap_or("song.wav");
             let suffix = Path::new(filename)
@@ -137,48 +438,25 @@ pub(super) fn route(method: &str, path: &str, data: &Value) -> Result<Reply> {
         }
         ("GET", path) if path.starts_with("/api/slab/demo/") => {
             let name = path.trim_start_matches("/api/slab/demo/");
-            if !STEMS.contains(&name.trim_end_matches(".wav")) {
-                bail!("Not found");
-            }
-            let dir = ensure_demo()?;
-            let file = dir.join(if name.ends_with(".wav") {
-                name.to_string()
-            } else {
-                format!("{name}.wav")
-            });
-            if !file.is_file() {
-                bail!("Not found");
-            }
+            let file = demo_stem_wav(name.trim_end_matches(".wav"))?;
             Ok(Reply::file(file, "audio/wav", false))
         }
+        ("POST", "/api/slab/preview") => preview_stem(app, data),
+        ("POST", "/api/slab/preview-mix") => preview_mix(app, data),
+        ("POST", "/api/slab/export") => export_song(app, data),
         ("POST", "/api/slab/export-demo") => {
-            let dir = ensure_demo()?;
-            let title = data["title"].as_str().unwrap_or("Demo slab");
-            let key = data["key"].as_str().unwrap_or("Am");
-            let bpm = data["bpm"].as_f64().unwrap_or(72.0);
-            let master = data["master"].as_f64().unwrap_or(0.9);
-            let destination = support_dir().join("exports").join(title.replace('/', "-"));
-            fs::create_dir_all(&destination)?;
-            let mut stems = serde_json::Map::new();
-            for name in STEMS {
-                stems.insert(name.into(), json!(dir.join(format!("{name}.wav"))));
+            let mut payload = data.clone();
+            payload["demo"] = json!(true);
+            if payload.get("title").is_none() {
+                payload["title"] = json!("Demo slab");
             }
-            let spec = json!({
-                "stems": stems,
-                "destination": destination,
-                "title": title,
-                "bpm": bpm,
-                "key": key,
-                "channels": mixer_channels(data),
-                "master": master,
-            });
-            let spec_path = destination.join("slab-export-spec.json");
-            fs::write(&spec_path, serde_json::to_vec_pretty(&spec)?)?;
-            let manifest = run_slab(&["export", spec_path.to_str().context("spec path")?])?;
-            Reply::json(json!({
-                "destination": destination,
-                "manifest": manifest,
-            }))
+            if payload.get("key").is_none() {
+                payload["key"] = json!("Am");
+            }
+            if payload.get("bpm").is_none() {
+                payload["bpm"] = json!(72);
+            }
+            export_song(app, &payload)
         }
         _ => bail!("Not found"),
     }

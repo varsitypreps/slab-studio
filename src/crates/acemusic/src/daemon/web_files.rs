@@ -1,7 +1,7 @@
 //! The web page's files, compiled into the program, and a version that changes when any of them does.
 
 /// Every file `static_file` serves.
-const STATIC_PATHS: [&str; 124] = [
+const STATIC_PATHS: [&str; 125] = [
     "/",
     "/app.js",
     "/stage-timeline.js",
@@ -124,6 +124,7 @@ const STATIC_PATHS: [&str; 124] = [
     "/logo.jpg",
     "/slab.css",
     "/slab.js",
+    "/slab-engine.js",
     "/slab-logo.svg",
     "/slab.html",
 ];
@@ -629,6 +630,10 @@ pub(super) fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/slab.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/slab.js"),
+        ),
+        "/slab-engine.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/slab-engine.js"),
         ),
         "/slab-logo.svg" => (
             "image/svg+xml",

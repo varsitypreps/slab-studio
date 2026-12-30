@@ -261,7 +261,7 @@ html.slab-studio .playbar {
   appearance: none;
   -webkit-appearance: none;
   width: 28px;
-  height: 148px;
+  height: 108px;
   background: transparent;
   accent-color: var(--candy);
 }
@@ -284,7 +284,7 @@ html.slab-studio .playbar {
 }
 .slab-meter {
   width: 14px;
-  height: 148px;
+  height: 108px;
   border-radius: 6px;
   background: #0a090c;
   border: 1px solid #8d97a2;
@@ -304,6 +304,44 @@ html.slab-studio .playbar {
 .slab-fx { width: 100%; font-size: 11px; height: 28px; }
 .slab-fader-row { display: flex; gap: 8px; align-items: center; }
 .slab-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+.slab-songbar, .slab-transport, .slab-desk, .slab-params, .slab-auto {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+}
+.slab-songbar select, .slab-transport input[type="range"], .slab-params input[type="range"] { min-width: 140px; }
+#slab-panel .slab-lead { margin-bottom: 6px; }
+#slab-panel h2 { margin-bottom: 4px; }
+.slab-file { display: inline-flex; gap: 6px; align-items: center; }
+.slab-loop { display: inline-flex; gap: 6px; align-items: center; color: var(--dim); }
+.slab-desk {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #6d5a22;
+  background: linear-gradient(180deg, #1b1724, #100e14);
+}
+.slab-params label, .slab-auto label { display: inline-flex; gap: 6px; align-items: center; color: var(--gold); font-size: 12px; }
+.slab-points { display: flex; flex-wrap: wrap; gap: 8px; }
+.slab-clip {
+  min-width: 52px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid #8d97a2;
+  color: #8d97a2;
+  font-size: 10px;
+  letter-spacing: .08em;
+  text-align: center;
+}
+.slab-clip.hot {
+  color: #fff;
+  background: #c4123a;
+  border-color: #ffd0d8;
+  box-shadow: 0 0 10px rgb(255 48 80 / .7);
+}
+.slab-master-readout { margin-top: 6px; color: var(--gold); }
+#slab-panel { overflow: auto; }
 html.slab-studio .primary:focus-visible,
 html.slab-studio button:focus-visible,
 html.slab-studio select:focus-visible,

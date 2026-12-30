@@ -275,6 +275,8 @@ async fn handler(State(app): State<Arc<App>>, request: Request) -> Response {
         super::projects::PATCH_LIMIT
     } else if path == "/api/slab/library/import" {
         50_000_000
+    } else if path.starts_with("/api/slab/") {
+        256_000
     } else if path.ends_with("/pictures") {
         // Pictures to begin and end clips with can come with the request.
         20_000_000
@@ -480,7 +482,7 @@ fn dispatch(
         } else {
             data
         };
-        return super::slab::route(method, path, &parsed);
+        return super::slab::route(app, method, path, &parsed);
     }
     if path == "/api/projects" || path.starts_with("/api/projects/") {
         if let Some((id, "make")) = super::projects::project_path(path) {

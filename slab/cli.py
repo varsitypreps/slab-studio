@@ -13,9 +13,10 @@ import soundfile as sf
 from .defaults import DEFAULTS
 from .dsp.audio import RATE, as_stereo
 from .dsp.chain import EFFECTS, apply_chain, apply_effect
-from .export import export_logic, read_audio
+from .export import export_logic, read_audio, write_wav24
 from .library import browse, import_song, library_root
 from .mixer import mix_stems
+from .render import render_stem
 
 
 def _read_json(path: str | None):
@@ -48,7 +49,14 @@ def cmd_dsp(args):
 def cmd_mix(args):
     spec = _read_json(args.spec)
     stems = {name: read_audio(Path(path)) for name, path in spec["stems"].items()}
-    mixed = mix_stems(stems, spec.get("channels"), float(spec.get("master", 1)))
+    mixed = mix_stems(
+        stems,
+        spec.get("channels"),
+        float(spec.get("master", 1)),
+        spec.get("master_effects"),
+        spec.get("automation"),
+        spec.get("bpm"),
+    )
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
     sf.write(str(out), mixed["mix"], RATE, subtype="PCM_24")
@@ -67,6 +75,10 @@ def cmd_export(args):
         spec.get("channels"),
         float(spec.get("master", 1)),
         spec.get("midi"),
+        spec.get("master_effects"),
+        spec.get("automation"),
+        bool(spec.get("include_master", True)),
+        bool(spec.get("include_dry", True)),
     )
     print(json.dumps(manifest, indent=2))
 
@@ -87,6 +99,39 @@ def cmd_library_import(args):
 
 def cmd_library_browse(args):
     print(json.dumps(browse(Path(args.root) if args.root else None), indent=2))
+
+
+def cmd_decode(args):
+    audio = read_audio(Path(args.input))
+    info = write_wav24(Path(args.output), audio)
+    print(json.dumps(info))
+
+
+def cmd_preview(args):
+    spec = _read_json(args.spec)
+    audio = read_audio(Path(spec["input"]))
+    channel = {"effects": spec.get("effects") or []}
+    rendered = render_stem(audio, channel, spec.get("bpm"), {"fx": spec.get("fx") or {}})
+    info = write_wav24(Path(args.output), rendered)
+    print(json.dumps(info))
+
+
+def cmd_preview_mix(args):
+    spec = _read_json(args.spec)
+    stems = {name: read_audio(Path(path)) for name, path in spec["stems"].items()}
+    mixed = mix_stems(
+        stems,
+        spec.get("channels"),
+        float(spec.get("master", 1)),
+        spec.get("master_effects"),
+        spec.get("automation"),
+        spec.get("bpm"),
+    )
+    info = write_wav24(Path(args.output), mixed["mix"])
+    info["meters"] = mixed["meters"]
+    info["detail"] = mixed["detail"]
+    info["clipped"] = mixed["clipped"]
+    print(json.dumps(info))
 
 
 def cmd_demo_stems(args):
@@ -151,6 +196,21 @@ def main(argv=None) -> int:
     lib_br = sub.add_parser("library-browse")
     lib_br.add_argument("--root", default="")
     lib_br.set_defaults(func=cmd_library_browse)
+
+    decode = sub.add_parser("decode")
+    decode.add_argument("input")
+    decode.add_argument("output")
+    decode.set_defaults(func=cmd_decode)
+
+    preview = sub.add_parser("preview")
+    preview.add_argument("spec")
+    preview.add_argument("output")
+    preview.set_defaults(func=cmd_preview)
+
+    preview_mix = sub.add_parser("preview-mix")
+    preview_mix.add_argument("spec")
+    preview_mix.add_argument("output")
+    preview_mix.set_defaults(func=cmd_preview_mix)
 
     demo = sub.add_parser("demo-stems")
     demo.add_argument("output")

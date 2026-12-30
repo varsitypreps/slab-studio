@@ -27,8 +27,13 @@ On a 16 GB M1 the app uses the smaller 4-bit language model and writes the song 
 
 1. Separate the song. The default splitter is HTDemucs 6-stem. That one is fine for commercial use.
 2. DeFormer is marked non-commercial. Use it only if that license is OK for you.
-3. Open **Stem mixer**. Each stem has a fader, a wheel for left-right, mute, solo, and an effect.
-4. **Export for Logic** writes WAV files at 24-bit, 48 kHz. Drag those into Logic. They start together at bar 1. The file names include tempo and key when those are known.
+3. Open **Stem mixer** and choose the song, or use **Import song** and then **Separate HTDemucs 6s**.
+4. Press Play. The stems start together. Pause, seek, and loop keep them lined up.
+5. Each stem has a fader, a wheel for left-right, mute, solo, and an effect. Pick a stem to move the effect controls. You should hear the effect.
+6. Chop uses the song tempo. The grid sets the slice: 1/4, 1/8, 1/16, or 1/32.
+7. **Drop point** writes an automation point for volume, pan, or the effect at the current time.
+8. The master strip shows peak, RMS, and loudness. If CLIP lights, the sum went over. **Reset clip** clears the light.
+9. **Export for Logic** writes dry and processed WAV files at 24-bit, 48 kHz, plus the master mix if that box is checked, and MIDI when the song has notes. Drag those into Logic. They start together at bar 1. The file names include tempo and key when those are known.
 
 The app's own library still stores stems in a smaller compressed format. The Logic export is the full WAV copy.
 
