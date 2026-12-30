@@ -125,6 +125,7 @@ const STATIC_PATHS: [&str; 126] = [
     "/slab.css",
     "/slab.js",
     "/slab-humanizer.js",
+    "/slab-sampler.js",
     "/slab-engine.js",
     "/slab-logo.svg",
     "/slab.html",
@@ -635,6 +636,10 @@ pub(super) fn static_file(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/slab-humanizer.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../../../../web/slab-humanizer.js"),
+        ),
+        "/slab-sampler.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../../../../web/slab-sampler.js"),
         ),
         "/slab-engine.js" => (
             "text/javascript; charset=utf-8",
