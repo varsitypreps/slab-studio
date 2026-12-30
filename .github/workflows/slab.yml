@@ -1,0 +1,44 @@
+name: SLAB Studio
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install uv
+        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+      - name: Python environment
+        run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.local/bin:$PATH"
+          uv sync --extra mlx --locked
+      - name: SLAB DSP, mixer, export, and library tests
+        run: |
+          export PATH="$HOME/.local/bin:$PATH"
+          uv run --locked python -m unittest discover -s src/tests -t src -p "test_slab_dsp.py"
+      - name: Native unit tests
+        run: cargo test --locked
+      - name: Build the Mac ARM64 CLI
+        run: cargo build --release --locked
+      - name: Package a zip of the CLI
+        run: |
+          mkdir -p dist
+          cp target/release/acemusic dist/SLAB-Studio-acemusic
+          ditto -c -k --keepParent dist SLAB-Studio-macos-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SLAB-Studio-macos-arm64
+          path: SLAB-Studio-macos-arm64.zip

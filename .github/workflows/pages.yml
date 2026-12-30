@@ -1,0 +1,71 @@
+name: Documentation site
+
+# Builds the website from README.md, docs/ and the skill (src/tools/site) and publishes
+# it to GitHub Pages. A pull request only builds it: a dead link or a page without a place in
+# the menu fails there. So does a push to main: the site describes the released version, so it is
+# published by hand (Actions > Documentation site > Run workflow, on main) with each release.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: &sources
+      - 'README.md'
+      - 'docs/**'
+      - 'skills/**'
+      - 'acemusic/backend/README.md'
+      - 'src/crates/acemusic/assets/pictures.json'
+      - 'src/tools/site/**'
+      - '.github/workflows/pages.yml'
+  push:
+    branches: [main]
+    paths: *sources
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Skip the upstream documentation site on the SLAB Studio README
+        run: |
+          if grep -q "SLAB Studio is based on" README.md; then
+            echo "SLAB Studio keeps the upstream guides in docs/ and does not publish the ACE Music site."
+            echo "skip=1" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/setup-node@v4
+        if: env.skip != '1'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/tools/site/package-lock.json
+      - run: npm ci
+        if: env.skip != '1'
+        working-directory: src/tools/site
+      - run: npm run build
+        if: env.skip != '1'
+        working-directory: src/tools/site
+        env:
+          ASTRO_TELEMETRY_DISABLED: 1
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main' && env.skip != '1'
+        with:
+          path: src/tools/site/dist
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

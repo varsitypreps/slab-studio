@@ -1,0 +1,22 @@
+SLAB Studio
+Copyright 2026 SLAB Studio contributors
+
+SLAB Studio is based on ACE Music V1 Flash
+(https://github.com/ACE-Music/ACE-Music-V1-Flash), upstream commit
+d783cd027d0fbe971f96eefd39018a1195edb274.
+
+ACE Music V1 Flash source code is licensed under the Apache License 2.0.
+See LICENSE and docs/ACKNOWLEDGEMENTS.md.
+
+The ACE Music V1 Flash model weights are licensed separately under the
+ACE Music v1 Flash Community License Agreement:
+https://huggingface.co/ACE-Music/ACE-Music-V1-Flash/blob/main/LICENSE
+
+SLAB Studio does not retrain, fine-tune, or modify those weights.
+
+Stem separation:
+- HTDemucs and HTDemucs 6-stem: MIT
+- DeFormer and DeFormer-S: CC-BY-NC-4.0 (non-commercial)
+
+SLAB Studio branding, the slab theme, the DSP helpers in slab/, and the
+docs in docs/slab/ are original additions on top of that upstream tree.
