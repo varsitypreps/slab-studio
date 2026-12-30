@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="SLAB Studio">
+  <defs>
+    <radialGradient id="candy" cx="36%" cy="30%" r="72%">
+      <stop offset="0" stop-color="#f4d4ff"/>
+      <stop offset="0.28" stop-color="#b24dff"/>
+      <stop offset="0.62" stop-color="#6a18c4"/>
+      <stop offset="1" stop-color="#1a0628"/>
+    </radialGradient>
+    <linearGradient id="chrome" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f8f5ef"/>
+      <stop offset="0.42" stop-color="#8e98a3"/>
+      <stop offset="0.7" stop-color="#e7eef5"/>
+      <stop offset="1" stop-color="#6d7680"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe9a3"/>
+      <stop offset="0.5" stop-color="#d4a017"/>
+      <stop offset="1" stop-color="#8a6410"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="2.6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="256" height="256" rx="52" fill="#07060a"/>
+  <rect x="10" y="10" width="236" height="236" rx="44" fill="none" stroke="url(#gold)" stroke-width="3"/>
+  <circle cx="128" cy="112" r="86" fill="url(#candy)"/>
+  <g fill="#fff" opacity=".28">
+    <circle cx="92" cy="78" r="1.1"/><circle cx="148" cy="70" r=".9"/><circle cx="168" cy="104" r="1.2"/>
+    <circle cx="104" cy="132" r=".8"/><circle cx="156" cy="146" r="1"/><circle cx="78" cy="118" r=".9"/>
+    <circle cx="132" cy="96" r=".7"/><circle cx="118" cy="158" r="1.1"/><circle cx="174" cy="128" r=".8"/>
+  </g>
+  <circle cx="128" cy="112" r="86" fill="none" stroke="url(#gold)" stroke-width="8"/>
+  <circle cx="128" cy="112" r="74" fill="none" stroke="url(#chrome)" stroke-width="5"/>
+  <g stroke="url(#chrome)" stroke-width="1.7" stroke-linecap="round">
+    <line x1="128" y1="42" x2="128" y2="182"/>
+    <line x1="58" y1="112" x2="198" y2="112"/>
+    <line x1="78.5" y1="62.5" x2="177.5" y2="161.5"/>
+    <line x1="177.5" y1="62.5" x2="78.5" y2="161.5"/>
+    <line x1="68.2" y1="86.4" x2="187.8" y2="137.6"/>
+    <line x1="187.8" y1="86.4" x2="68.2" y2="137.6"/>
+    <line x1="86.4" y1="68.2" x2="169.6" y2="155.8"/>
+    <line x1="169.6" y1="68.2" x2="86.4" y2="155.8"/>
+    <line x1="102.4" y1="47.1" x2="153.6" y2="176.9"/>
+    <line x1="153.6" y1="47.1" x2="102.4" y2="176.9"/>
+    <line x1="63.1" y1="137.6" x2="192.9" y2="86.4"/>
+    <line x1="63.1" y1="86.4" x2="192.9" y2="137.6"/>
+  </g>
+  <circle cx="128" cy="112" r="18" fill="#120816" stroke="url(#gold)" stroke-width="4"/>
+  <circle cx="128" cy="112" r="6" fill="url(#chrome)"/>
+  <text x="128" y="214" text-anchor="middle" font-family="Snell Roundhand, Apple Chancery, Segoe Script, cursive" font-size="26" fill="#f6d7ff" filter="url(#glow)">SLAB STUDIO</text>
+</svg>

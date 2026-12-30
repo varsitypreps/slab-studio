@@ -1,0 +1,366 @@
+/* SLAB Studio: Houston slab culture on a readable dark workbench.
+   Candy paint, chrome, gold, neon script, and a little wood. Effects stay cheap:
+   static flake, no canvas loops, and motion stops when the system asks. */
+
+:root, html[data-candy="purple"] {
+  --candy: #9b3dff;
+  --candy-2: #5b14b8;
+  --candy-glow: rgb(186 92 255 / .55);
+  --flake: rgb(255 255 255 / .22);
+}
+html[data-candy="red"] {
+  --candy: #e01848;
+  --candy-2: #8a0a28;
+  --candy-glow: rgb(255 72 110 / .5);
+  --flake: rgb(255 220 220 / .2);
+}
+html[data-candy="blue"] {
+  --candy: #1f6dff;
+  --candy-2: #0b2f9a;
+  --candy-glow: rgb(80 150 255 / .5);
+  --flake: rgb(210 230 255 / .2);
+}
+
+html.slab-studio {
+  --base: #07060a;
+  --surface: #121018;
+  --raised: #1b1724;
+  --line: #3a3148;
+  --text: #f6f1e8;
+  --dim: #c2b6a6;
+  --signal: var(--candy);
+  --on-signal: #fff;
+  --gold: #e0b84a;
+  --chrome: #d7dde4;
+  --wood: #6b4423;
+}
+
+html.slab-studio body {
+  background:
+    radial-gradient(1100px 480px at 8% -12%, color-mix(in srgb, var(--candy) 34%, transparent), transparent 58%),
+    radial-gradient(860px 400px at 108% -4%, color-mix(in srgb, var(--candy-2) 40%, transparent), transparent 54%),
+    linear-gradient(180deg, #0c0a10, var(--base) 28%);
+  color: var(--text);
+}
+
+html.slab-studio body::before {
+  content: "";
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  opacity: .28;
+  background-image:
+    radial-gradient(circle at 18% 22%, var(--flake) 0 .7px, transparent 1.2px),
+    radial-gradient(circle at 64% 48%, var(--flake) 0 .6px, transparent 1.1px),
+    radial-gradient(circle at 42% 76%, rgb(255 233 163 / .18) 0 .6px, transparent 1.1px);
+  background-size: 11px 13px, 15px 17px, 19px 14px;
+}
+
+html.slab-studio .top,
+html.slab-studio .shell,
+html.slab-studio .player,
+html.slab-studio #slab-dock {
+  position: relative;
+  z-index: 1;
+}
+
+html.slab-studio .brand { gap: 10px; }
+html.slab-studio .brand img {
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--gold), 0 0 14px var(--candy-glow);
+}
+html.slab-studio .brand strong,
+html.slab-studio .slab-neon,
+html.slab-studio .section-head h1,
+html.slab-studio .section-head h2,
+html.slab-studio #compose-title,
+html.slab-studio #history-title,
+html.slab-studio #now-title {
+  font-family: "Snell Roundhand", "Segoe Script", "Apple Chancery", cursive;
+  font-weight: 600;
+  letter-spacing: .03em;
+  color: #f8e9ff;
+  text-shadow: 0 0 8px var(--candy-glow), 0 0 18px var(--candy);
+}
+html.slab-studio .brand strong { font-size: 28px; }
+html.slab-studio .section-head h1,
+html.slab-studio #compose-title { font-size: 30px; }
+html.slab-studio .section-head h2,
+html.slab-studio #history-title,
+html.slab-studio #now-title { font-size: 26px; }
+html.slab-studio .edition {
+  color: var(--gold);
+  font-family: "Avenir Next", sans-serif;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  font-size: 11px;
+}
+
+html.slab-studio .top {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .07), transparent 48%),
+    linear-gradient(90deg, color-mix(in srgb, var(--candy) 26%, #09070d), #0c0a10 46%, #08070b);
+  border-bottom: 2px solid var(--gold);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), 0 10px 28px rgb(0 0 0 / .35);
+  padding-bottom: 10px;
+}
+
+html.slab-studio .shell > section {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .045), transparent 22%),
+    linear-gradient(180deg, #17131f, #0e0c12);
+  border: 1px solid color-mix(in srgb, var(--chrome) 38%, #3a3148);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .12), 0 0 0 1px #1a140c;
+}
+
+html.slab-studio button,
+html.slab-studio .link,
+html.slab-studio select {
+  border: 1px solid color-mix(in srgb, var(--chrome) 50%, #000);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .2);
+}
+html.slab-studio .primary {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--candy) 78%, white), var(--candy-2));
+  border-color: var(--gold);
+  color: #fff;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .28), 0 0 0 1px #6d5a22;
+}
+
+html.slab-studio .playbar {
+  background:
+    linear-gradient(180deg, rgb(255 233 163 / .14), transparent 40%),
+    repeating-linear-gradient(93deg, #4a2c16 0 3px, #5e3a1e 3px 8px, #3d2412 8px 11px, #6a4324 11px 18px, #523218 18px 24px);
+  border-top: 2px solid var(--gold);
+  box-shadow: inset 0 1px 0 rgb(255 233 163 / .28);
+}
+
+#slab-dock {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 0;
+  margin-inline-start: auto;
+}
+#slab-dock button, #slab-dock select { height: 32px; }
+.slab-candy-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #f6f1e8;
+  font-size: 13px;
+}
+.slab-license {
+  color: #f0e2b8;
+  font-size: 13px;
+  white-space: normal;
+}
+#slab-panel {
+  position: fixed;
+  inset: 148px 12px 92px;
+  z-index: 40;
+  display: none;
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid var(--gold);
+  border-radius: 18px;
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / .05), transparent 28%),
+    linear-gradient(180deg, #16121d, #0c0a10);
+  box-shadow: 0 0 0 1px #2a2433, 0 18px 50px rgb(0 0 0 / .55), inset 0 0 40px color-mix(in srgb, var(--candy) 12%, transparent);
+}
+#slab-panel.open { display: block; }
+#slab-panel h2 { margin-bottom: 8px; font-size: 30px; }
+.slab-lead { color: var(--dim); margin-bottom: 14px; max-width: 62ch; }
+#slab-import input,
+#slab-import select {
+  min-height: 34px;
+  padding: 6px 10px;
+  color: var(--text);
+  background-color: #0c0a10;
+  border: 1px solid #8d97a2;
+  border-radius: 8px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .12);
+}
+#slab-import input[type="file"] { padding: 6px; }
+#slab-import input[type="file"]::file-selector-button {
+  margin-right: 10px;
+  padding: 4px 10px;
+  color: #f6f1e8;
+  background: linear-gradient(180deg, #3a3348, #1a1622);
+  border: 1px solid #d7dde4;
+  border-radius: 6px;
+}
+#slab-close { margin-bottom: 8px; }
+.slab-fx {
+  appearance: none;
+  -webkit-appearance: none;
+  border-radius: 999px;
+  padding-inline-end: 22px;
+}
+
+.slab-mixer {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+  justify-content: space-between;
+  overflow-x: auto;
+  padding: 10px 18px 16px;
+  border-radius: 12px;
+  background:
+    linear-gradient(90deg, #3d2412, #6b4423 14px, transparent 14px, transparent calc(100% - 14px), #6b4423 calc(100% - 14px), #3d2412),
+    repeating-linear-gradient(93deg, #4a2c16 0 3px, #5e3a1e 3px 8px, #3d2412 8px 11px, #6a4324 11px 18px);
+}
+.slab-strip {
+  flex: 1 1 118px;
+  max-width: 160px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 10px 8px 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #221c2c, #141018);
+  border: 1px solid #8d97a2;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .16), 0 0 0 1px #6d5a22;
+}
+.slab-strip.master { border-color: var(--gold); }
+.slab-strip h3 {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--gold);
+}
+.slab-knob {
+  width: 58px;
+  height: 58px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  position: relative;
+  cursor: pointer;
+}
+.slab-knob svg { display: block; width: 58px; height: 58px; }
+.slab-knob i {
+  position: absolute;
+  left: 50%;
+  top: 7px;
+  width: 3px;
+  height: 16px;
+  margin-left: -1.5px;
+  background: var(--gold);
+  transform-origin: 50% 22px;
+  border-radius: 2px;
+  box-shadow: 0 0 4px rgb(224 184 74 / .7);
+  pointer-events: none;
+}
+.slab-fader {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  appearance: none;
+  -webkit-appearance: none;
+  width: 28px;
+  height: 148px;
+  background: transparent;
+  accent-color: var(--candy);
+}
+.slab-fader::-webkit-slider-runnable-track {
+  width: 8px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #2a2433, #0c0a10);
+  border: 1px solid #8d97a2;
+}
+.slab-fader::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 16px;
+  margin-left: -9px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #f7fafc, #9aa3ad 55%, #e8eef4);
+  border: 1px solid #f0d78a;
+  box-shadow: 0 1px 0 #fff, 0 0 0 1px #6d5a22;
+}
+.slab-meter {
+  width: 14px;
+  height: 148px;
+  border-radius: 6px;
+  background: #0a090c;
+  border: 1px solid #8d97a2;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+}
+.slab-meter b {
+  display: block;
+  width: 100%;
+  height: 0%;
+  background: linear-gradient(180deg, #ffe08a, var(--candy) 55%, #3dff9a);
+}
+.slab-keys { display: flex; gap: 4px; }
+.slab-keys button { width: 32px; padding: 0; height: 28px; }
+.slab-keys button[aria-pressed="true"] { background: var(--candy); color: #fff; }
+.slab-fx { width: 100%; font-size: 11px; height: 28px; }
+.slab-fader-row { display: flex; gap: 8px; align-items: center; }
+.slab-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+html.slab-studio .primary:focus-visible,
+html.slab-studio button:focus-visible,
+html.slab-studio select:focus-visible,
+html.slab-studio input:focus-visible,
+html.slab-studio textarea:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+html.slab-studio textarea:focus,
+html.slab-studio input:focus {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 1px var(--gold);
+}
+
+.slab-library { display: grid; gap: 10px; }
+#slab-import {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  max-width: 720px;
+}
+#slab-import input[type="file"],
+#slab-import button { grid-column: 1 / -1; }
+.slab-card {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #3a3148;
+  border-radius: 12px;
+  background: #141018;
+}
+.slab-about {
+  display: grid;
+  gap: 10px;
+  max-width: 70ch;
+}
+.slab-about a { color: var(--gold); }
+
+@media (max-width: 1280px) {
+  html.slab-studio .brand strong { font-size: 24px; }
+  html.slab-studio .section-head h1,
+  html.slab-studio #compose-title { font-size: 26px; }
+  html.slab-studio .section-head h2,
+  html.slab-studio #history-title,
+  html.slab-studio #now-title { font-size: 22px; }
+}
+@media (max-height: 820px) {
+  #slab-panel { padding: 12px; }
+  #slab-panel h2 { font-size: 26px; }
+  .slab-lead { margin-bottom: 8px; }
+  .slab-fader, .slab-meter { height: 112px; }
+  .slab-knob, .slab-knob svg { width: 48px; height: 48px; }
+  .slab-strip { gap: 6px; padding: 8px 6px 8px; }
+}
+@media (max-width: 900px) {
+  #slab-panel { inset: 120px 6px 78px; padding: 12px; }
+  .slab-strip { flex-basis: 104px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.slab-studio body::before { opacity: .14; }
+}
