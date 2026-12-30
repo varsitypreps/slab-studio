@@ -73,6 +73,10 @@ jobs:
         run: |
           cargo build --locked --release -p acemusic --target "$TARGET"
           file "target/$TARGET/release/acemusic"
+      - name: Stage the service next to the desktop client
+        run: |
+          mkdir -p src/desktop/src-tauri/binaries
+          cp "target/$TARGET/release/acemusic" "src/desktop/src-tauri/binaries/acemusic-$TARGET"
       - name: Desktop client tests
         run: cargo test --locked --manifest-path src/desktop/src-tauri/Cargo.toml
       - name: Install the desktop build tool
