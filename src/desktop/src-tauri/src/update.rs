@@ -22,6 +22,9 @@ use tauri_plugin_dialog::{
 };
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+/// Whether SLAB Studio looks for desktop updates. Off until SLAB Studio has its own releases.
+const SLAB_UPDATES_ENABLED: bool = false;
+
 /// The path the music page opens for "Check now". The client intercepts it in
 /// `on_navigation`; the page has no native bridge of its own.
 pub const PAGE_REQUEST: &str = "/__desktop/update";
@@ -150,6 +153,12 @@ pub fn check(app: &AppHandle, trigger: Trigger) {
 }
 
 fn check_now(app: &AppHandle, trigger: Trigger) {
+    // SLAB Studio: the only published releases this updater knows are ACE Music's, and
+    // installing one would replace SLAB Studio with ACE Music. Never check or install.
+    if !SLAB_UPDATES_ENABLED {
+        let _ = (app, trigger);
+        return;
+    }
     if trigger == Trigger::Start && !acemusic::update::automatic(&acemusic::settings::read()) {
         return;
     }

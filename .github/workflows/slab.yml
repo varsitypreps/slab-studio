@@ -48,3 +48,70 @@ jobs:
         with:
           name: SLAB-Studio-macos-arm64
           path: SLAB-Studio-macos-arm64.zip
+
+  desktop-app:
+    name: SLAB Studio desktop app (macOS arm64)
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      TARGET: aarch64-apple-darwin
+      CARGO_INCREMENTAL: "0"
+      TAURI_CLI_VERSION: "2.13.0"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore binary assets (images and app icons)
+        run: python3 .slab-assets/restore-binaries.py
+      - name: Show the runner architecture
+        run: uname -m && sw_vers
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Build the SLAB Studio service (CLI sidecar)
+        run: |
+          cargo build --locked --release -p acemusic --target "$TARGET"
+          file "target/$TARGET/release/acemusic"
+      - name: Desktop client tests
+        run: cargo test --locked --manifest-path src/desktop/src-tauri/Cargo.toml
+      - name: Install the desktop build tool
+        run: cargo install tauri-cli --version "=$TAURI_CLI_VERSION" --locked
+      - name: Build the pinned audio.cpp engine (Metal) for stems and separation
+        run: |
+          python3 -m pip install ninja
+          python3 src/tools/audiocpp/install.py --backend metal --portable --jobs 3 --output engine-stage
+          cp engine-stage/audiocpp_server engine-check-server
+          ./engine-check-server --help >/dev/null
+          ls -la engine-stage
+      - name: Build the SLAB Studio app and disk image
+        run: |
+          python3 src/tools/build_desktop.py --target "$TARGET" \
+            --cli-binary "target/$TARGET/release/acemusic" \
+            --bundles app,dmg \
+            --audiocpp-dir engine-stage --audiocpp-bundled
+      - name: Check and package the app
+        run: |
+          bundle="src/desktop/src-tauri/target/$TARGET/release/bundle"
+          ls -la "$bundle" "$bundle/macos" "$bundle/dmg" || true
+          app=$(ls -d "$bundle"/macos/*.app | head -1)
+          echo "App bundle: $app"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleName" "$app/Contents/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$app/Contents/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$app/Contents/Info.plist"
+          ls -la "$app/Contents/MacOS" "$app/Contents/Resources" | head -40
+          for bin in "$app"/Contents/MacOS/*; do file "$bin"; lipo "$bin" -verify_arch arm64; done
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv "$app" 2>&1 | head -12
+          mkdir -p out
+          ditto -c -k --sequesterRsrc --keepParent "$app" "out/SLAB-Studio-macOS-arm64-app.zip"
+          cp "$bundle"/dmg/*.dmg out/SLAB-Studio-macOS-arm64.dmg
+          cp docs/slab/INSTALL-COURTNEY.md out/INSTALL-SLAB-Studio.md
+          ls -la out
+          shasum -a 256 out/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SLAB-Studio-macOS-arm64-desktop
+          path: out/*
+          if-no-files-found: error

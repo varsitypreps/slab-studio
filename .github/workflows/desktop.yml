@@ -2,8 +2,10 @@ name: Desktop and CLI packages
 
 on:
   pull_request:
+  # SLAB Studio: pushes to main are built by the SLAB Studio workflow, which restores the
+  # binary assets first and builds only the macOS arm64 app. This upstream matrix stays
+  # available by hand (workflow_dispatch) and for version tags.
   push:
-    branches: [main]
     tags: ['v*']
   workflow_dispatch:
     inputs:
