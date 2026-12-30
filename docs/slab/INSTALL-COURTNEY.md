@@ -34,6 +34,7 @@ On a 16 GB M1 the app uses the smaller 4-bit language model and writes the song 
 7. **Drop point** writes an automation point for volume, pan, or the effect at the current time.
 8. The master strip shows peak, RMS, and loudness. If CLIP lights, the sum went over. **Reset clip** clears the light.
 9. **Export for Logic** writes dry and processed WAV files at 24-bit, 48 kHz, plus the master mix if that box is checked, and MIDI when the song has notes. Drag those into Logic. They start together at bar 1. The file names include tempo and key when those are known.
+10. Open **Humanizer** to loosen one stem. The stem name suggests a preset. You can pick another, including vocal, horn, keys, and Generic / Other. **A** is dry, **B** is humanized. Dry/wet and Bypass stay on every preset. **Audio to MIDI** fills the piano roll. You can edit the notes and export a `.mid` file. Saved presets stay on this Mac. The dry Logic files do not include the Humanizer. The processed files do.
 
 The app's own library still stores stems in a smaller compressed format. The Logic export is the full WAV copy.
 

@@ -1,5 +1,17 @@
 # SLAB Studio changelog
 
+## 0.3.0 — Humanizer
+
+- Per-stem Humanizer for any separator stem. Other tracks stay untouched.
+- Factory presets for saxophone, guitar, bass, piano, drums, lead vocal, background/harmony vocal, ad-libs, rap/spoken vocal, church/Hammond organ, Rhodes, synth lead, synth pad, 808/sub bass, percussion, trumpet, trombone, horn section, strings, harmonica, lap steel/slide guitar, and Generic / Other.
+- The separator label suggests a preset. The user can change it.
+- Independent timing, pitch drift, vibrato, dynamics, attack, sustain, groove, dry/wet, seed, A/B, and bypass on every preset.
+- User presets save and load from Application Support.
+- Groove matching from another stem, including MIDI note starts.
+- Audio-to-MIDI with an editable piano roll and `.mid` export at the song BPM.
+- Processed export includes the humanized stem. Dry export stays dry.
+- See [HUMANIZER.md](HUMANIZER.md).
+
 ## 0.2.0 — Phase 2
 
 - The stem mixer loads generated songs and imported songs after HTDemucs 6-stem separation. Demo tones stay available as a fallback.

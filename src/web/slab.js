@@ -24,13 +24,45 @@ const GRID = [
   {label: "1/32", value: 0.125},
 ];
 
-function blankChannel() {
-  return {volume: 0.85, pan: 0, mute: false, solo: false, effect: "", params: {}};
+const SUGGESTED_PRESET = {
+  vocals: "lead_vocal",
+  drums: "drums",
+  bass: "bass",
+  guitar: "guitar",
+  piano: "piano",
+  other: "generic",
+};
+
+function blankHumanizer(stem) {
+  return {
+    enabled: false,
+    preset: SUGGESTED_PRESET[stem] || "generic",
+    timing_ms: 8,
+    drift_cents: 3,
+    vibrato_cents: 4,
+    vibrato_hz: 5,
+    dynamics: 0.16,
+    attack: 0.08,
+    sustain: 0.04,
+    groove: 0.25,
+    wet: 1,
+    seed: 1,
+    bypass: false,
+    groove_stem: "",
+    mode: "poly",
+    ab: "B",
+    user_preset: "",
+    custom: false,
+  };
+}
+
+function blankChannel(stem) {
+  return {volume: 0.85, pan: 0, mute: false, solo: false, effect: "", params: {}, humanizer: blankHumanizer(stem)};
 }
 
 const state = {
   candy: localStorage.getItem("slab-candy") || "purple",
-  channels: Object.fromEntries(STEMS.map((name) => [name, blankChannel()])),
+  channels: Object.fromEntries(STEMS.map((name) => [name, blankChannel(name)])),
   masterChannel: {effect: "", params: {}},
   master: 0.9,
   playing: false,
@@ -78,6 +110,7 @@ function dock() {
   bar.id = "slab-dock";
   bar.innerHTML = `
     <button type="button" data-slab="mixer">Stem mixer</button>
+    <button type="button" data-slab="humanizer">Humanizer</button>
     <button type="button" data-slab="library">Reference library</button>
     <button type="button" data-slab="about">About</button>
     <label class="slab-candy-label">Candy <select id="slab-candy"><option value="purple">Purple</option><option value="red">Red</option><option value="blue">Blue</option></select></label>
@@ -112,6 +145,7 @@ function openPanel(name) {
   const panel = $("slab-panel");
   panel.classList.add("open");
   if (name === "mixer") drawMixer(panel);
+  if (name === "humanizer") window.SlabHumanizer?.draw(panel);
   if (name === "library") drawLibrary(panel);
   if (name === "about") drawAbout(panel);
   placePanel();
@@ -240,6 +274,7 @@ function mixerPayload() {
       effect: ch.effect,
       params: ch.params,
       effects: effectChain(ch, bpm),
+      humanizer: ch.humanizer?.enabled ? {...ch.humanizer} : null,
     };
   }
   return {
@@ -540,9 +575,15 @@ async function loadStemSet(song, demo) {
   state.song = song;
   state.demo = demo;
   state.automation = {};
+  for (const name of STEMS) {
+    state.channels[name].humanizer = blankHumanizer(name);
+  }
+  window.SlabHumanizer?.resetNotes();
   ensureGraph(ctx);
   state.nodes.buffers = buffers;
   state.nodes.dry = {...buffers};
+  state.nodes.fx = {...buffers};
+  state.nodes.wet = {};
   state.nodes.duration = frames / ctx.sampleRate;
   state.nodes.offset = 0;
   $("slab-seek").max = String(state.nodes.duration || 1);
@@ -565,7 +606,7 @@ function padBuffer(ctx, buffer, frames) {
 function ensureContext() {
   if (state.nodes?.ctx) return state.nodes.ctx;
   const ctx = new AudioContext({sampleRate: 48000});
-  state.nodes = {ctx, gains: {}, pans: {}, analysers: {}, sources: {}, buffers: {}, dry: {}, duration: 0, offset: 0, origin: 0, loop: false, previewTimer: 0};
+  state.nodes = {ctx, gains: {}, pans: {}, analysers: {}, sources: {}, buffers: {}, dry: {}, fx: {}, wet: {}, duration: 0, offset: 0, origin: 0, loop: false, previewTimer: 0};
   return ctx;
 }
 
@@ -758,16 +799,8 @@ function queueMasterPreview() {
   if (state.masterChannel.effect) queuePreview("master");
 }
 
-async function renderStemPreview(name) {
-  if (!state.nodes?.dry?.[name] || !STEMS.includes(name)) return;
+async function previewBuffer(name, humanizer) {
   const channel = state.channels[name];
-  const status = $("slab-song-status");
-  if (!channel.effect) {
-    state.nodes.buffers[name] = state.nodes.dry[name];
-    if (state.playing) startSources(currentPosition());
-    return;
-  }
-  if (status) status.textContent = `Previewing ${name} ${channel.effect}…`;
   const lanes = state.automation[name] || {};
   const wav = await fetch("/api/slab/preview", {
     method: "POST",
@@ -779,20 +812,80 @@ async function renderStemPreview(name) {
       effects: effectChain(channel, songBpm()),
       bpm: songBpm(),
       fx: lanes.fx || {},
+      humanizer: humanizer || null,
+      reference_stem: humanizer?.groove_stem || "",
     }),
   }).then((r) => {
     if (!r.ok) throw new Error("Preview failed");
     return r.arrayBuffer();
   }).catch(() => null);
-  if (!wav) {
+  if (!wav) return null;
+  const decoded = await state.nodes.ctx.decodeAudioData(wav.slice(0));
+  const frames = Math.round((state.nodes.duration || decoded.duration) * state.nodes.ctx.sampleRate);
+  return padBuffer(state.nodes.ctx, decoded, frames);
+}
+
+function mixListen(dry, wet, amount) {
+  const ctx = state.nodes.ctx;
+  const frames = dry.length;
+  const out = ctx.createBuffer(2, frames, ctx.sampleRate);
+  const mix = Math.max(0, Math.min(1, amount));
+  for (let channel = 0; channel < 2; channel += 1) {
+    const a = dry.getChannelData(Math.min(channel, dry.numberOfChannels - 1));
+    const b = wet.getChannelData(Math.min(channel, wet.numberOfChannels - 1));
+    const dest = out.getChannelData(channel);
+    for (let i = 0; i < frames; i += 1) dest[i] = a[i] * (1 - mix) + b[i] * mix;
+  }
+  return out;
+}
+
+function applyHumanListen(name) {
+  if (!state.nodes?.dry?.[name] || !STEMS.includes(name)) return;
+  const channel = state.channels[name];
+  const human = channel.humanizer || blankHumanizer(name);
+  const dry = state.nodes.fx?.[name] || state.nodes.dry[name];
+  const wet = state.nodes.wet?.[name];
+  if (!human.enabled || human.bypass || human.ab === "A" || !wet) {
+    state.nodes.buffers[name] = dry;
+  } else {
+    state.nodes.buffers[name] = mixListen(dry, wet, human.wet);
+  }
+  if (state.playing) startSources(currentPosition());
+}
+
+async function renderStemPreview(name) {
+  if (!state.nodes?.dry?.[name] || !STEMS.includes(name)) return;
+  const channel = state.channels[name];
+  const human = channel.humanizer || blankHumanizer(name);
+  const status = $("slab-song-status") || $("slab-humanizer-status");
+  const humanOn = Boolean(human.enabled && !human.bypass);
+  if (!channel.effect && !humanOn) {
+    state.nodes.fx[name] = state.nodes.dry[name];
+    state.nodes.wet[name] = null;
+    state.nodes.buffers[name] = state.nodes.dry[name];
+    if (state.playing) startSources(currentPosition());
+    return;
+  }
+  if (status) status.textContent = humanOn ? `Humanizing ${name}…` : `Previewing ${name} ${channel.effect}…`;
+  const fx = channel.effect ? await previewBuffer(name, null) : state.nodes.dry[name];
+  if (!fx) {
     if (status) status.textContent = "Effect preview failed";
     return;
   }
-  const decoded = await state.nodes.ctx.decodeAudioData(wav.slice(0));
-  const frames = Math.round((state.nodes.duration || decoded.duration) * state.nodes.ctx.sampleRate);
-  state.nodes.buffers[name] = padBuffer(state.nodes.ctx, decoded, frames);
-  if (status) status.textContent = `${state.song?.title || "Song"} · ${name} ${channel.effect}`;
-  if (state.playing) startSources(currentPosition());
+  state.nodes.fx[name] = fx;
+  if (humanOn) {
+    const wetSettings = {...human, enabled: true, wet: 1, bypass: false};
+    const wet = await previewBuffer(name, wetSettings);
+    if (!wet) {
+      if (status) status.textContent = "Humanizer preview failed";
+      return;
+    }
+    state.nodes.wet[name] = wet;
+  } else {
+    state.nodes.wet[name] = null;
+  }
+  applyHumanListen(name);
+  if (status) status.textContent = `${state.song?.title || "Song"} · ${name}${humanOn ? " humanized" : ` ${channel.effect}`}`;
 }
 
 async function renderMasterPreview() {
@@ -889,6 +982,21 @@ async function exportLoaded() {
   const clip = reply.manifest?.clipped ? " · master clipped" : "";
   status.textContent = `Wrote ${reply.destination}${clip}`;
 }
+
+window.SlabDesk = {
+  STEMS,
+  state,
+  $,
+  songBpm,
+  blankHumanizer,
+  queuePreview,
+  applyHumanListen,
+  renderStemPreview,
+  mixerPayload,
+  escapeHtml,
+  closePanel,
+  placePanel,
+};
 
 function boot() {
   brand();

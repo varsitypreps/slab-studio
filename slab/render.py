@@ -8,6 +8,7 @@ from .automation import curve, value_at
 from .dsp.audio import RATE, as_stereo, finite, match_length
 from .dsp.chain import apply_chain, apply_effect
 from .dsp.pan import pan
+from .humanizer.render import humanize
 from .meters import measure
 
 STEMS = ("vocals", "drums", "bass", "guitar", "piano", "other")
@@ -90,12 +91,16 @@ def apply_chain_automated(audio, chain, fx_lanes: dict | None):
     return out
 
 
-def render_stem(audio, channel: dict | None, bpm=None, lanes: dict | None = None) -> np.ndarray:
-    """Apply the stem effect chain. Volume, mute, and channel pan come later."""
+def render_stem(audio, channel: dict | None, bpm=None, lanes: dict | None = None, reference=None) -> np.ndarray:
+    """Apply the stem effect chain, then the humanizer. Volume, mute, and pan come later."""
     channel = channel or {}
     lanes = lanes or {}
     chain = with_song_bpm(channel.get("effects") or [], bpm)
-    return finite(apply_chain_automated(audio, chain, lanes.get("fx") or {}))
+    rendered = finite(apply_chain_automated(audio, chain, lanes.get("fx") or {}))
+    settings = channel.get("humanizer")
+    if isinstance(settings, dict) and settings.get("enabled", True):
+        rendered = humanize(rendered, settings, bpm, reference)
+    return finite(rendered)
 
 
 def apply_channel_mix(audio, channel: dict | None, lanes: dict | None, length: int) -> np.ndarray:
@@ -133,7 +138,12 @@ def render_mix(stems: dict, channels: dict | None = None, master: float = 1.0, m
     processed = {}
     for name, audio in prepared.items():
         audio = match_length(audio, length)
-        processed[name] = render_stem(audio, channels.get(name), bpm, automation.get(name))
+        settings = (channels.get(name) or {}).get("humanizer") or {}
+        ref_name = settings.get("groove_stem") or ""
+        reference = prepared.get(ref_name) if ref_name and ref_name != name else None
+        if reference is not None:
+            reference = match_length(reference, length)
+        processed[name] = render_stem(audio, channels.get(name), bpm, automation.get(name), reference)
         length = max(length, len(processed[name]))
     solo = any(bool((channels.get(name) or {}).get("solo")) for name in processed)
     mix = np.zeros((length, 2), dtype=np.float32)

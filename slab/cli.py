@@ -16,6 +16,9 @@ from .dsp.chain import EFFECTS, apply_chain, apply_effect
 from .export import export_logic, read_audio, write_wav24
 from .library import browse, import_song, library_root
 from .mixer import mix_stems
+from .humanizer.midi import notes_from_audio, write_midi
+from .humanizer.presets import public_presets, preset_for_stem
+from .humanizer.store import apply_user_preset, catalog, save_user_preset
 from .render import render_stem
 
 
@@ -110,8 +113,9 @@ def cmd_decode(args):
 def cmd_preview(args):
     spec = _read_json(args.spec)
     audio = read_audio(Path(spec["input"]))
-    channel = {"effects": spec.get("effects") or []}
-    rendered = render_stem(audio, channel, spec.get("bpm"), {"fx": spec.get("fx") or {}})
+    channel = {"effects": spec.get("effects") or [], "humanizer": spec.get("humanizer")}
+    reference = read_audio(Path(spec["reference"])) if spec.get("reference") else None
+    rendered = render_stem(audio, channel, spec.get("bpm"), {"fx": spec.get("fx") or {}}, reference)
     info = write_wav24(Path(args.output), rendered)
     print(json.dumps(info))
 
@@ -132,6 +136,37 @@ def cmd_preview_mix(args):
     info["detail"] = mixed["detail"]
     info["clipped"] = mixed["clipped"]
     print(json.dumps(info))
+
+
+def cmd_humanizer_presets(_args):
+    data = public_presets()
+    data["user"] = catalog()["user"]
+    print(json.dumps(data))
+
+
+def cmd_humanizer_save(args):
+    settings = _read_json(args.settings)
+    print(json.dumps(save_user_preset(args.name, settings)))
+
+
+def cmd_humanizer_load(args):
+    print(json.dumps(apply_user_preset(args.name)))
+
+
+def cmd_humanizer_suggest(args):
+    print(json.dumps({"stem": args.stem, "preset": preset_for_stem(args.stem)}))
+
+
+def cmd_humanizer_midi(args):
+    spec = _read_json(args.spec)
+    audio = read_audio(Path(spec["input"]))
+    reference = read_audio(Path(spec["reference"])) if spec.get("reference") else None
+    result = notes_from_audio(audio, spec.get("humanizer"), spec.get("bpm") or 72, reference, spec.get("input"))
+    if spec.get("notes"):
+        result["notes"] = spec["notes"]
+    midi = write_midi(args.output, result["notes"], spec.get("bpm") or 72)
+    result["midi"] = midi
+    print(json.dumps(result))
 
 
 def cmd_demo_stems(args):
@@ -211,6 +246,26 @@ def main(argv=None) -> int:
     preview_mix.add_argument("spec")
     preview_mix.add_argument("output")
     preview_mix.set_defaults(func=cmd_preview_mix)
+
+    sub.add_parser("humanizer-presets").set_defaults(func=cmd_humanizer_presets)
+
+    save = sub.add_parser("humanizer-save")
+    save.add_argument("name")
+    save.add_argument("settings")
+    save.set_defaults(func=cmd_humanizer_save)
+
+    load = sub.add_parser("humanizer-load")
+    load.add_argument("name")
+    load.set_defaults(func=cmd_humanizer_load)
+
+    suggest = sub.add_parser("humanizer-suggest")
+    suggest.add_argument("stem")
+    suggest.set_defaults(func=cmd_humanizer_suggest)
+
+    midi = sub.add_parser("humanizer-midi")
+    midi.add_argument("spec")
+    midi.add_argument("output")
+    midi.set_defaults(func=cmd_humanizer_midi)
 
     demo = sub.add_parser("demo-stems")
     demo.add_argument("output")

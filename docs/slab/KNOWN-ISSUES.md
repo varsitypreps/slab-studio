@@ -16,5 +16,8 @@
 - Effect automation for length-changing effects (pitch, stretch, screw) uses the lane value at the start of the render. Saturation, bass, pan, chop, tape stop, spin-up, and scratch follow the lane in short blocks.
 - A master effect preview renders the summed mix, so stem faders update after that render finishes. With no master effect, faders stay live on the stem graph.
 - Logic WAV export clips samples past full scale and records the clip in the export manifest. It does not quietly turn the whole file down.
+- The built-in Humanizer MIDI reader is a peak tracker. It is good enough to edit, and it is not a trained polyphonic transcriber. Install Spotify Basic Pitch if you want that Apache-2.0 reader. ROSVOT remains available for vocal MIDI after its download.
+- Humanizer pitch uses a short modulated delay for cents-scale drift and vibrato. Large pitch moves still belong on the mixer pitch effect.
+- Humanizer preview renders the wet stem offline, then dry/wet, bypass, and A/B switch on the clock. Moving timing or vibrato waits for that render.
 - The GitHub copy stores images and app icons in text form under .slab-assets/. Run python3 .slab-assets/restore-binaries.py after cloning before building locally.
 - The desktop app download is ad-hoc signed and not notarized. macOS asks for right-click, Open the first time.

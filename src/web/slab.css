@@ -378,6 +378,42 @@ html.slab-studio input:focus {
   max-width: 70ch;
 }
 .slab-about a { color: var(--gold); }
+.slab-humanizer, .slab-midi { display: grid; gap: 10px; margin-top: 8px; }
+.slab-humanizer-bar, .slab-humanizer-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.slab-humanizer-controls label, .slab-humanizer-bar label, .slab-midi label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--gold);
+  font-size: 12px;
+}
+.slab-humanizer-controls input[type="range"] { min-width: 110px; }
+.slab-humanizer-bar input[type="number"], .slab-midi input[type="number"], #slab-human-save-name {
+  width: 88px;
+  min-height: 32px;
+  padding: 4px 8px;
+  color: var(--text);
+  background: #0c0a10;
+  border: 1px solid #8d97a2;
+  border-radius: 8px;
+}
+#slab-midi-roll {
+  width: 100%;
+  max-width: 920px;
+  height: 220px;
+  border: 1px solid #6d5a22;
+  border-radius: 12px;
+  background: #0c0a10;
+}
+#slab-human-a[aria-pressed="true"], #slab-human-b[aria-pressed="true"] {
+  background: var(--candy);
+  color: #fff;
+}
 
 @media (max-width: 1280px) {
   html.slab-studio .brand strong { font-size: 24px; }

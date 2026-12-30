@@ -126,7 +126,7 @@ def export_logic(
         "meters": mixed["meters"],
         "detail": mixed["detail"],
         "clipped": mixed["clipped"],
-        "note": "Dry stems are the separated audio. Processed stems include the mixer chain, automation, and channel faders. Files are 24-bit 48 kHz WAV, lined up from bar 1.",
+        "note": "Dry stems are the separated audio. Processed stems include the mixer chain, humanizer, automation, and channel faders. Files are 24-bit 48 kHz WAV, lined up from bar 1.",
     }
     (destination / "slab-export.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     return manifest

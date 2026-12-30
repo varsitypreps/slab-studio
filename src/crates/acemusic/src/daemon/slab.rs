@@ -83,11 +83,11 @@ fn stem_names(directory: &Path) -> Vec<String> {
     let mut names = Vec::new();
     if let Some(stems) = record["stems"].as_array() {
         for stem in stems {
-            if let Some(name) = stem["name"].as_str() {
-                if STEMS.contains(&name) && directory.join("stems").join(format!("{name}.opus")).is_file()
-                {
-                    names.push(name.to_string());
-                }
+            if let Some(name) = stem["name"].as_str()
+                && STEMS.contains(&name)
+                && directory.join("stems").join(format!("{name}.opus")).is_file()
+            {
+                names.push(name.to_string());
             }
         }
     }
@@ -237,6 +237,7 @@ fn mixer_channels(data: &Value) -> Value {
                 "mute": ch.get("mute").and_then(Value::as_bool).unwrap_or(false),
                 "solo": ch.get("solo").and_then(Value::as_bool).unwrap_or(false),
                 "effects": effects,
+                "humanizer": ch.get("humanizer").cloned().unwrap_or(Value::Null),
             }),
         );
     }
@@ -273,16 +274,61 @@ fn write_spec(path: &Path, spec: &Value) -> Result<()> {
     Ok(())
 }
 
+fn humanizer_midi(app: &App, data: &Value) -> Result<Reply> {
+    let stem = data["stem"].as_str().unwrap_or("");
+    let input = source_wav(app, data, stem)?;
+    let midi = std::env::temp_dir().join(format!("slab-humanizer-{}.mid", uuid::Uuid::new_v4()));
+    let mut spec = json!({
+        "input": input,
+        "bpm": data.get("bpm").cloned().unwrap_or(json!(72)),
+        "humanizer": data.get("humanizer").cloned().unwrap_or(json!({})),
+        "notes": data.get("notes").cloned().unwrap_or(Value::Null),
+    });
+    if spec["notes"].is_null() {
+        spec.as_object_mut().map(|map| map.remove("notes"));
+    }
+    if let Some(reference) = data["reference_stem"].as_str()
+        && !reference.is_empty()
+    {
+        spec["reference"] = json!(source_wav(app, data, reference)?);
+    }
+    let spec_path = midi.with_extension("json");
+    write_spec(&spec_path, &spec)?;
+    let rendered = run_slab(&[
+        "humanizer-midi",
+        spec_path.to_str().context("midi spec")?,
+        midi.to_str().context("midi path")?,
+    ]);
+    let _ = fs::remove_file(&spec_path);
+    let result = rendered?;
+    // The page needs the notes for the piano roll. The MIDI file stays beside them in the reply.
+    let bytes = fs::read(&midi)?;
+    let _ = fs::remove_file(&midi);
+    Reply::json(json!({
+        "engine": result["engine"],
+        "mode": result["mode"],
+        "bpm": result["bpm"],
+        "notes": result["notes"],
+        "midi_base64": BASE64_STANDARD.encode(bytes),
+    }))
+}
+
 fn preview_stem(app: &App, data: &Value) -> Result<Reply> {
     let stem = data["stem"].as_str().unwrap_or("");
     let input = source_wav(app, data, stem)?;
     let output = std::env::temp_dir().join(format!("slab-preview-{}.wav", uuid::Uuid::new_v4()));
-    let spec = json!({
+    let mut spec = json!({
         "input": input,
         "effects": data.get("effects").cloned().unwrap_or(json!([])),
         "bpm": data.get("bpm").cloned().unwrap_or(Value::Null),
         "fx": data.get("fx").cloned().unwrap_or(json!({})),
+        "humanizer": data.get("humanizer").cloned().unwrap_or(Value::Null),
     });
+    if let Some(reference) = data["reference_stem"].as_str()
+        && !reference.is_empty()
+    {
+        spec["reference"] = json!(source_wav(app, data, reference)?);
+    }
     let spec_path = output.with_extension("json");
     write_spec(&spec_path, &spec)?;
     let rendered = run_slab(&[
@@ -441,6 +487,21 @@ pub(super) fn route(app: &App, method: &str, path: &str, data: &Value) -> Result
             let file = demo_stem_wav(name.trim_end_matches(".wav"))?;
             Ok(Reply::file(file, "audio/wav", false))
         }
+        ("GET", "/api/slab/humanizer/presets") => Reply::json(run_slab(&["humanizer-presets"])?),
+        ("POST", "/api/slab/humanizer/presets") => {
+            let name = data["name"].as_str().unwrap_or("");
+            let settings = data.get("settings").cloned().unwrap_or(json!({}));
+            let path = std::env::temp_dir().join(format!("slab-humanizer-{}.json", uuid::Uuid::new_v4()));
+            fs::write(&path, serde_json::to_vec(&settings)?)?;
+            let saved = run_slab(&["humanizer-save", name, path.to_str().context("preset path")?]);
+            let _ = fs::remove_file(&path);
+            Reply::json(saved?)
+        }
+        ("POST", "/api/slab/humanizer/load") => {
+            let name = data["name"].as_str().unwrap_or("");
+            Reply::json(run_slab(&["humanizer-load", name])?)
+        }
+        ("POST", "/api/slab/humanizer/midi") => humanizer_midi(app, data),
         ("POST", "/api/slab/preview") => preview_stem(app, data),
         ("POST", "/api/slab/preview-mix") => preview_mix(app, data),
         ("POST", "/api/slab/export") => export_song(app, data),

@@ -5,7 +5,7 @@ Logic export, and the private reference library live here so upstream merges sta
 small.
 """
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 PRODUCT = "SLAB Studio"
 UPSTREAM_NAME = "ACE Music V1 Flash"
 UPSTREAM_SHA = "d783cd027d0fbe971f96eefd39018a1195edb274"
