@@ -1,7 +1,7 @@
 //! The web page's files, compiled into the program, and a version that changes when any of them does.
 
 /// Every file `static_file` serves.
-const STATIC_PATHS: [&str; 126] = [
+const STATIC_PATHS: [&str; 127] = [
     "/",
     "/app.js",
     "/stage-timeline.js",
