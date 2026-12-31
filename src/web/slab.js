@@ -111,6 +111,7 @@ function dock() {
   bar.innerHTML = `
     <button type="button" data-slab="mixer">Stem mixer</button>
     <button type="button" data-slab="humanizer">Humanizer</button>
+    <button type="button" data-slab="sampler">Sampler</button>
     <button type="button" data-slab="library">Reference library</button>
     <button type="button" data-slab="about">About</button>
     <label class="slab-candy-label">Candy <select id="slab-candy"><option value="purple">Purple</option><option value="red">Red</option><option value="blue">Blue</option></select></label>
@@ -143,15 +144,18 @@ function placePanel() {
 
 function openPanel(name) {
   const panel = $("slab-panel");
+  window.SlabSampler?.close();
   panel.classList.add("open");
   if (name === "mixer") drawMixer(panel);
   if (name === "humanizer") window.SlabHumanizer?.draw(panel);
+  if (name === "sampler") { stopPlayback(false); window.SlabSampler?.draw(panel); }
   if (name === "library") drawLibrary(panel);
   if (name === "about") drawAbout(panel);
   placePanel();
 }
 
 function closePanel() {
+  window.SlabSampler?.close();
   $("slab-panel")?.classList.remove("open");
   stopPlayback(false);
 }
@@ -328,11 +332,12 @@ async function drawMixer(panel) {
   $("slab-play").onclick = () => (state.playing ? pausePlayback() : playLoaded());
   $("slab-stop").onclick = () => stopPlayback(true);
   $("slab-loop").onchange = (event) => {
+    const position = currentPosition();
     if (state.nodes) state.nodes.loop = event.target.checked;
-    if (state.playing) startSources(currentPosition());
+    if (state.playing) startSources(position);
   };
   $("slab-seek").oninput = (event) => {
-    const next = Number(event.target.value) * (state.nodes?.duration || 0);
+    const next = Math.max(0, Math.min(Number(event.target.value), state.nodes?.duration || 0));
     if (state.playing) startSources(next);
     else if (state.nodes) state.nodes.offset = next;
     paintTime();
@@ -534,13 +539,18 @@ async function refreshSongs() {
   select.innerHTML = (data.songs || []).map((song) => `<option value="${song.id}" data-ready="${song.ready ? "1" : "0"}">${escapeHtml(song.title)} · ${song.ready ? "stems ready" : (song.stems_status || "no stems")}</option>`).join("") || `<option value="">No songs yet</option>`;
 }
 
+let songLoadId = 0;
 async function loadSelectedSong() {
   const id = $("slab-song")?.value;
   if (!id) return;
   const status = $("slab-song-status");
   status.textContent = "Loading stems…";
+  const request = ++songLoadId;
   const song = await fetch(`/api/slab/songs/${id}`).then((r) => r.json());
+  if (request !== songLoadId) return;
   if (!song.ready) {
+    stopPlayback(true);
+    if (state.nodes) { state.nodes.buffers = {}; state.nodes.dry = {}; state.nodes.fx = {}; state.nodes.wet = {}; state.nodes.mixBuffer = null; state.nodes.duration = 0; }
     state.song = song;
     state.demo = false;
     status.textContent = "This song has no stems yet. Separate it with HTDemucs 6s.";
@@ -557,6 +567,7 @@ async function loadDemo() {
 
 async function loadStemSet(song, demo) {
   stopPlayback(true);
+  const loadId = ++songLoadId;
   const status = $("slab-song-status");
   status.textContent = "Decoding stems…";
   const ctx = ensureContext();
@@ -571,6 +582,7 @@ async function loadStemSet(song, demo) {
     buffers[name] = await ctx.decodeAudioData(wav.slice(0));
     frames = Math.max(frames, buffers[name].length);
   }
+  if (loadId !== songLoadId) return;
   for (const name of STEMS) buffers[name] = padBuffer(ctx, buffers[name], frames);
   state.song = song;
   state.demo = demo;
@@ -585,6 +597,7 @@ async function loadStemSet(song, demo) {
   state.nodes.fx = {...buffers};
   state.nodes.wet = {};
   state.nodes.duration = frames / ctx.sampleRate;
+  state.nodes.mixBuffer = null;
   state.nodes.offset = 0;
   $("slab-seek").max = String(state.nodes.duration || 1);
   status.textContent = `${song.title} · ${STEMS.length} stems loaded`;
@@ -667,11 +680,13 @@ function startSources(offset) {
   const nodes = state.nodes;
   if (!nodes?.buffers || !STEMS.every((name) => nodes.buffers[name])) return;
   stopSources();
-  const plan = engine().schedulePlan(nodes.ctx.currentTime + 0.04, offset, nodes.duration, $("slab-loop")?.checked);
+  const masterFx = Boolean(state.masterChannel.effect && nodes.mixBuffer);
+  nodes.duration = masterFx ? nodes.mixBuffer.duration : Math.max(...STEMS.map(name => nodes.buffers[name].duration));
+  if ($("slab-seek")) $("slab-seek").max = String(nodes.duration);
+  const plan = engine().schedulePlan(nodes.ctx.currentTime + 0.04, offset, nodes.duration, $("slab-loop")?.checked ?? nodes.loop);
   nodes.loop = plan.loop;
   nodes.offset = plan.offset;
   nodes.origin = plan.when;
-  const masterFx = Boolean(state.masterChannel.effect && nodes.mixBuffer);
   if (masterFx) {
     const source = nodes.ctx.createBufferSource();
     source.buffer = nodes.mixBuffer;
@@ -685,19 +700,19 @@ function startSources(offset) {
   } else {
     for (const name of STEMS) {
       const source = nodes.ctx.createBufferSource();
-      source.buffer = nodes.buffers[name];
+      source.buffer = plan.loop ? padBuffer(nodes.ctx, nodes.buffers[name], Math.round(nodes.duration * nodes.ctx.sampleRate)) : nodes.buffers[name];
       source.loop = plan.loop;
       source.loopStart = plan.loopStart;
       source.loopEnd = plan.loopEnd;
       source.connect(nodes.gains[name]);
-      source.start(plan.when, plan.offset);
+      if (plan.offset < source.buffer.duration) source.start(plan.when, plan.offset);
       nodes.sources[name] = source;
     }
   }
   state.playing = true;
   if ($("slab-play")) $("slab-play").textContent = "Pause";
   applyGains();
-  meterLoop();
+  if (!meterFrame) meterLoop();
 }
 
 async function playLoaded() {
@@ -728,7 +743,9 @@ function stopPlayback(reset) {
   paintTime();
 }
 
+let meterFrame = 0;
 function meterLoop() {
+  meterFrame = 0;
   if (!state.nodes) return;
   const data = new Float32Array(state.nodes.masterAnalyser?.fftSize || 256);
   for (const name of STEMS) {
@@ -754,7 +771,7 @@ function meterLoop() {
     stopPlayback(true);
     return;
   }
-  if (state.playing || state.clipHeld) requestAnimationFrame(meterLoop);
+  if (state.playing) meterFrame = requestAnimationFrame(meterLoop);
 }
 
 function paintMaster(reading) {
@@ -783,16 +800,20 @@ function paintTempo() {
   box.textContent = `${bpm} BPM · 1/8 = ${engine().chopSlice(bpm, 0.5).toFixed(3)}s`;
 }
 
-let previewTicket = 0;
+const previewTimers = new Map();
+const previewVersions = new Map();
+function nextPreview(name) { const ticket = (previewVersions.get(name) || 0) + 1; previewVersions.set(name, ticket); return ticket; }
 function queuePreview(name) {
-  const ticket = ++previewTicket;
-  clearTimeout(state.nodes?.previewTimer);
-  const timer = setTimeout(() => {
-    if (ticket !== previewTicket) return;
-    if (name === "master" || state.masterChannel.effect) renderMasterPreview();
-    else renderStemPreview(name);
-  }, 160);
-  if (state.nodes) state.nodes.previewTimer = timer;
+  clearTimeout(previewTimers.get(name));
+  nextPreview(name);
+  if (name !== "master" && state.masterChannel.effect) nextPreview("master");
+  const generation = songLoadId;
+  previewTimers.set(name, setTimeout(async () => {
+    previewTimers.delete(name);
+    if (generation !== songLoadId) return;
+    if (name !== "master") await renderStemPreview(name);
+    if (generation === songLoadId && (name === "master" || state.masterChannel.effect)) await renderMasterPreview();
+  }, 160));
 }
 
 function queueMasterPreview() {
@@ -820,21 +841,19 @@ async function previewBuffer(name, humanizer) {
     return r.arrayBuffer();
   }).catch(() => null);
   if (!wav) return null;
-  const decoded = await state.nodes.ctx.decodeAudioData(wav.slice(0));
-  const frames = Math.round((state.nodes.duration || decoded.duration) * state.nodes.ctx.sampleRate);
-  return padBuffer(state.nodes.ctx, decoded, frames);
+  return state.nodes.ctx.decodeAudioData(wav.slice(0));
 }
 
 function mixListen(dry, wet, amount) {
   const ctx = state.nodes.ctx;
-  const frames = dry.length;
+  const frames = Math.max(dry.length, wet.length);
   const out = ctx.createBuffer(2, frames, ctx.sampleRate);
   const mix = Math.max(0, Math.min(1, amount));
   for (let channel = 0; channel < 2; channel += 1) {
     const a = dry.getChannelData(Math.min(channel, dry.numberOfChannels - 1));
     const b = wet.getChannelData(Math.min(channel, wet.numberOfChannels - 1));
     const dest = out.getChannelData(channel);
-    for (let i = 0; i < frames; i += 1) dest[i] = a[i] * (1 - mix) + b[i] * mix;
+    for (let i = 0; i < frames; i += 1) dest[i] = (a[i] || 0) * (1 - mix) + (b[i] || 0) * mix;
   }
   return out;
 }
@@ -850,7 +869,9 @@ function applyHumanListen(name) {
   } else {
     state.nodes.buffers[name] = mixListen(dry, wet, human.wet);
   }
-  if (state.playing) startSources(currentPosition());
+  const position = currentPosition();
+  if (state.playing && !state.masterChannel.effect) startSources(position);
+  else if (!state.playing) { state.nodes.duration = Math.max(...STEMS.map(stem => state.nodes.buffers[stem]?.duration || 0)); if ($("slab-seek")) $("slab-seek").max = String(state.nodes.duration); }
 }
 
 async function renderStemPreview(name) {
@@ -859,15 +880,18 @@ async function renderStemPreview(name) {
   const human = channel.humanizer || blankHumanizer(name);
   const status = $("slab-song-status") || $("slab-humanizer-status");
   const humanOn = Boolean(human.enabled && !human.bypass);
+  const ticket = nextPreview(name), generation = songLoadId;
+  const valid = () => ticket === previewVersions.get(name) && generation === songLoadId;
   if (!channel.effect && !humanOn) {
     state.nodes.fx[name] = state.nodes.dry[name];
     state.nodes.wet[name] = null;
     state.nodes.buffers[name] = state.nodes.dry[name];
-    if (state.playing) startSources(currentPosition());
+    applyHumanListen(name);
     return;
   }
   if (status) status.textContent = humanOn ? `Humanizing ${name}…` : `Previewing ${name} ${channel.effect}…`;
   const fx = channel.effect ? await previewBuffer(name, null) : state.nodes.dry[name];
+  if (!valid()) return;
   if (!fx) {
     if (status) status.textContent = "Effect preview failed";
     return;
@@ -876,6 +900,7 @@ async function renderStemPreview(name) {
   if (humanOn) {
     const wetSettings = {...human, enabled: true, wet: 1, bypass: false};
     const wet = await previewBuffer(name, wetSettings);
+    if (!valid()) return;
     if (!wet) {
       if (status) status.textContent = "Humanizer preview failed";
       return;
@@ -889,8 +914,9 @@ async function renderStemPreview(name) {
 }
 
 async function renderMasterPreview() {
+  const ticket = nextPreview("master"), generation = songLoadId;
   if (!state.masterChannel.effect || !state.nodes) {
-    if (state.nodes) state.nodes.mixBuffer = null;
+    if (state.nodes) { const position = currentPosition(); state.nodes.mixBuffer = null; if (state.playing) startSources(position); }
     return;
   }
   const status = $("slab-song-status");
@@ -907,7 +933,9 @@ async function renderMasterPreview() {
     if (status) status.textContent = "Master preview failed";
     return;
   }
-  state.nodes.mixBuffer = await state.nodes.ctx.decodeAudioData(wav.slice(0));
+  const buffer = await state.nodes.ctx.decodeAudioData(wav.slice(0));
+  if (ticket !== previewVersions.get("master") || generation !== songLoadId || !state.masterChannel.effect) return;
+  state.nodes.mixBuffer = buffer;
   if (status) status.textContent = `${state.song?.title || "Song"} · master ${state.masterChannel.effect}`;
   if (state.playing) startSources(currentPosition());
 }
@@ -965,7 +993,7 @@ async function importAndSeparate(file) {
 
 async function exportLoaded() {
   const status = $("slab-export-status");
-  if (!state.song && !state.demo) {
+  if (!state.nodes?.buffers || !STEMS.every(name => state.nodes.buffers[name])) {
     status.textContent = "Load stems before export";
     return;
   }

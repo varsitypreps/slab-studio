@@ -60,3 +60,38 @@ test("the master effect selector cannot write a missing stem channel", () => {
   assert.match(slab, /htdemucs-6s/);
   assert.doesNotMatch(slab, /state\.channels\[name\]\.effect = event\.target\.value/);
 });
+
+test("playback uses one clock, preserves changed lengths, and clears the rendered master", async () => {
+  const vm = require("node:vm");
+  const started = [], connections = [];
+  const el = {"slab-seek": {}, "slab-loop": {checked: false}, "slab-play": {}};
+  const window = {SlabEngine: engine, addEventListener() {}};
+  const document = {addEventListener() {}, getElementById: id => el[id] || null, querySelector: () => null};
+  const app = vm.createContext({window, document, localStorage: {getItem() {return null;}}, requestAnimationFrame: () => 1, Float32Array});
+  vm.runInContext(fs.readFileSync(path.join(web, "slab.js"), "utf8"), app);
+  const state = window.SlabDesk.state;
+  const param = {setTargetAtTime() {}};
+  const ctx = {currentTime: 10, sampleRate: 48000, createBufferSource() {return {connect(dest) {connections.push(dest);}, start(when, offset) {started.push([when, offset]);}, stop() {}};}};
+  const stems = window.SlabDesk.STEMS;
+  state.nodes = {ctx, buffers: {}, sources: {}, gains: {}, pans: {}, analysers: {}, masterGain: {gain: param}, masterAnalyser: {fftSize: 4, getFloatTimeDomainData() {}}, loop: false};
+  for (const name of stems) {
+    state.nodes.buffers[name] = {duration: name === "guitar" ? 15 : 8};
+    state.nodes.gains[name] = {gain: param};
+    state.nodes.pans[name] = {pan: param};
+  }
+  vm.runInContext("startSources(4)", app);
+  assert.equal(state.nodes.duration, 15);
+  assert.equal(el["slab-seek"].max, "15");
+  assert.equal(started.length, 6);
+  for (const [when, offset] of started) { assert.equal(when, 10.04); assert.equal(offset, 4); }
+  state.masterChannel.effect = "bass";
+  state.nodes.mixBuffer = {duration: 20};
+  vm.runInContext("startSources(4)", app);
+  assert.equal(state.nodes.duration, 20);
+  assert.equal(connections.at(-1), state.nodes.masterAnalyser);
+  state.masterChannel.effect = "";
+  await vm.runInContext("renderMasterPreview()", app);
+  assert.equal(state.nodes.mixBuffer, null);
+  assert.equal(state.nodes.duration, 15);
+  assert.equal(started.length, 13);
+});
