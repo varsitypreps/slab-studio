@@ -25,6 +25,7 @@ mod proxy;
 mod song_words;
 mod stage;
 mod slab;
+mod slab_visuals;
 mod stems;
 mod store;
 mod visuals;

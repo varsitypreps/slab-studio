@@ -1,0 +1,9 @@
+# SLAB Visuals — beta
+
+Video generation is optional and paid separately. Use the local service, not a publicly shared server. Create a Runway Dev project and key at https://dev.runway.com/; fund your own credits. Set RUNWAYML_API_SECRET in the environment of the local SLAB service and restart it. Do not put the key in an HTML file, repository, screenshots, or chat. A desktop keychain/settings UI is not included yet.
+
+Open Visuals, select a library song and its BPM, choose a number of four-beat bars per shot, format and concept. Plan storyboard creates editable camera-shot suggestions (not an AI lyric/story writer yet). Generation uses Runway Gen-4.5, 5 or 10 seconds, 720p landscape or portrait, with a confirmation for each charged request. Estimate uses the documented 12 credits/second at $0.01/credit; provider rates and availability can change. No song audio or stems leave your machine. Only the explicit text prompt is sent. The provider task ID survives in this storyboard; use Check / resume rather than resubmitting if polling fails. Downloads are cached locally under .slab-visuals in the service's song root; Runway CDN output URLs are not exposed to the browser. No automatic resubmission on failures.
+
+After scenes finish, create a video project. The existing editor receives the original song and silent generated scenes at the storyboard's bar-aligned starting points. Missing slots remain blank; edit, fill gaps, and export in the existing video editor. A processed mixer master can be exported and imported as a library song first. The beta does not yet write lyrics automatically, determine variable tempo or musical section boundaries, generate lip-sync, maintain artist references, or generate a whole film in a single click. Render and provider calls require live validation before shipping; no paid generation is used in automated tests.
+
+API docs: https://docs.dev.runwayml.com/api/ and https://docs.dev.runwayml.com/guides/pricing/.
