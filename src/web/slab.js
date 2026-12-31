@@ -112,6 +112,7 @@ function dock() {
     <button type="button" data-slab="mixer">Stem mixer</button>
     <button type="button" data-slab="humanizer">Humanizer</button>
     <button type="button" data-slab="sampler">Sampler</button>
+    <button type="button" data-slab="visuals">Visuals</button>
     <button type="button" data-slab="library">Reference library</button>
     <button type="button" data-slab="about">About</button>
     <label class="slab-candy-label">Candy <select id="slab-candy"><option value="purple">Purple</option><option value="red">Red</option><option value="blue">Blue</option></select></label>
@@ -145,10 +146,12 @@ function placePanel() {
 function openPanel(name) {
   const panel = $("slab-panel");
   window.SlabSampler?.close();
+  window.SlabVisuals?.close();
   panel.classList.add("open");
   if (name === "mixer") drawMixer(panel);
   if (name === "humanizer") window.SlabHumanizer?.draw(panel);
   if (name === "sampler") { stopPlayback(false); window.SlabSampler?.draw(panel); }
+  if (name === "visuals") { stopPlayback(false); window.SlabVisuals?.draw(panel); }
   if (name === "library") drawLibrary(panel);
   if (name === "about") drawAbout(panel);
   placePanel();
@@ -156,6 +159,7 @@ function openPanel(name) {
 
 function closePanel() {
   window.SlabSampler?.close();
+  window.SlabVisuals?.close();
   $("slab-panel")?.classList.remove("open");
   stopPlayback(false);
 }

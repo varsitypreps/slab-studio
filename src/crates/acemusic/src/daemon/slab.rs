@@ -420,6 +420,9 @@ fn export_song(app: &App, data: &Value) -> Result<Reply> {
 }
 
 pub(super) fn route(app: &App, method: &str, path: &str, data: &Value) -> Result<Reply> {
+    if path.starts_with("/api/slab/visuals/") {
+        return super::slab_visuals::route(app, method, path, data);
+    }
     match (method, path) {
         ("GET", "/api/slab/defaults") => Reply::json(run_slab(&["defaults"])?),
         ("GET", "/api/slab/library") => Reply::json(run_slab(&["library-browse"])?),
