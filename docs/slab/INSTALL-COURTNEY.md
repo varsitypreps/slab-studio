@@ -47,3 +47,11 @@ The app's own library still stores stems in a smaller compressed format. The Log
 - Quit SLAB Studio fully, then open it again.
 - Check that the Mac still has free disk space.
 - Read [KNOWN-ISSUES.md](KNOWN-ISSUES.md).
+
+## Full-length instrumentals and arrangement markers
+
+In Compose, open **Generation settings → Output → Target length**. Choose a quick length (30 seconds through 10 minutes, depending on the active model), or type your own number of seconds. Leave Lyrics empty for an instrumental. Long songs take longer to generate locally; test with a shorter song first on 16 GB Macs. Flash supports a requested length up to 600 seconds.
+
+Open the finished song in **Editor**. Move the playhead to any point and use **Arrangement** above the timeline to add Intro, Verse, Hook, Bridge, Breakdown, Outro or a custom section. These are global project markers even when a clip is selected. They save with the project, can be dragged, and can be renamed or removed using the existing marker menu. They do not modify the audio.
+
+For a starting point, choose the 32- or 64-bar 4/4 layout, then enter the beat's BPM. The preset marks sections from the beginning of the project using a bar grid (it does not analyze where an actual hook begins), preserves existing markers, and refuses to add sections beyond the existing project length. At 68 BPM a 64-bar beat lasts about 3:46, so generate at least 226 seconds. Move or rename the suggested marks to match the recording.

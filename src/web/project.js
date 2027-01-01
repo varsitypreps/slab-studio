@@ -3,7 +3,7 @@
 // its timeline, project-save.js keeps it. This file joins them and has the panels around them.
 import {serverText, t} from "/i18n.js";
 import {compound, compoundAt, depthOf, dissolve, everyClip, holds, inside, isCompound, placeIn, putInside, viewOf} from "/project-compound.js";
-import {DEEPEST, History, LOOKS, RATE, SHORTEST, SIZES, SOURCES, addTrack, bringsSound, clipOf, closeGap, cutsOf, edges, endOf, freeze, grouped, hasBeats, insert, isPacked, joinAll, lengthOf, mainOf, marksOf, maskAt, nearestCut, newId, moveTrack, newProject, onTrack, pack, paste, place, playedAt, putSound, remove, removeTrack, setAt, setBeats, setClips, setCurve, setGroup, setJoin, setMarks, setSpeed, setTrack, sourceAt, split, swap, takeSound, tidy, together, toggleBeat, toggleKey, toggleMark, trackOf, valueAt} from "/project-edit.js";
+import {DEEPEST, History, LOOKS, RATE, SHORTEST, SIZES, SOURCES, addTrack, bringsSound, clipOf, closeGap, cutsOf, edges, endOf, freeze, grouped, hasBeats, insert, isPacked, joinAll, lengthOf, layoutSongMarks, mainOf, markSection, marksOf, maskAt, nearestCut, newId, moveTrack, newProject, onTrack, pack, paste, place, playedAt, putSound, remove, removeTrack, setAt, setBeats, setClips, setCurve, setGroup, setJoin, setMarks, setSpeed, setTrack, sourceAt, split, swap, takeSound, tidy, together, toggleBeat, toggleKey, toggleMark, trackOf, valueAt} from "/project-edit.js";
 import {Playback, Sounds, render} from "/project-sound.js";
 import {Files, Screen} from "/project-picture.js";
 import {Export} from "/project-export.js";
@@ -91,6 +91,11 @@ export class Editor {
     const player = el("div", {className: "project-player"}, this.stage, el("div", {className: "project-play"}, this.clock, this.playing, el("span", {}, this.size, this.ratio, tool("full", "full"))));
     this.pointer = el("button", {type: "button", className: "tool tool-mode", onclick: () => { const {left, bottom} = this.pointer.getBoundingClientRect(); this.panel.menu({x: left, y: bottom + 4, from: this.pointer}, [[t("project.do.pointer"), "pointer", () => this.do("pointer"), false, keysOf("pointer")], [t("project.do.blade"), "blade", () => this.do("blade"), false, keysOf("blade")]]); }}); this.pointer.setAttribute("aria-haspopup", "menu");
     this.cut = tool("split", "cut"); this.before = tool("before", "cutLeft"); this.after = tool("after", "cutRight"); this.bin = tool("bin", "remove"); this.flag = tool("flag", "mark");
+    this.arrangement = el("button", {type: "button", className: "quiet arrangement-menu", textContent: "Arrangement", title: "Add named song sections", ariaLabel: "Arrangement markers", onclick: () => {
+      const {left, bottom} = this.arrangement.getBoundingClientRect();
+      this.panel.menu({x: left, y: bottom + 4, from: this.arrangement}, this.arrangementMenu());
+    }});
+    this.arrangement.setAttribute("aria-haspopup", "menu");
     const only = (name, act) => button(name, t(`project.${name}`), () => { const [id] = this.selected; act(id); });
     this.still = only("freeze", (id) => this.freeze(id)); this.back = only("reverse", (id) => this.reverse(id)); this.flip = only("flipX", () => this.mirror()); this.turned = only("rotate", () => this.rotate()); this.crop = only("crop", () => { this.panel.open("crop", "picture"); });
     this.taps = button("beats", t("project.beats"), () => { const {left, bottom} = this.taps.getBoundingClientRect(); this.panel.menu({x: left, y: bottom + 4, from: this.taps}, this.beatMenu()); }); this.taps.setAttribute("aria-haspopup", "menu");
@@ -98,7 +103,7 @@ export class Editor {
     this.mic = button("mic", t("project.record"), () => this.record.toggle(this.mic)); this.mic.setAttribute("aria-haspopup", "dialog");
     this.mixing = button("mixer", t("project.mixer"), () => this.under(this.lower === "mixer" ? null : "mixer")); this.mixing.ariaPressed = false;
     this.far = el("input", {type: "range", min: 0, max: 1, step: 0.005, className: "project-zoom", title: t("project.do.closer"), ariaLabel: t("project.do.closer"), oninput: () => this.lanes.zoomAt(Number(this.far.value))});
-    const bar = el("div", {className: "project-bar"}, this.pointer, this.undo, this.redo, el("i", {className: "rule"}), this.cut, this.before, this.after, this.bin, el("i", {className: "rule"}), this.flag, this.taps, this.still, this.back, this.flip, this.turned, this.crop, el("i", {className: "gap"}), this.mic, this.mixing, el("i", {className: "rule"}), ...this.switches, el("i", {className: "rule"}),
+    const bar = el("div", {className: "project-bar"}, this.pointer, this.undo, this.redo, el("i", {className: "rule"}), this.cut, this.before, this.after, this.bin, el("i", {className: "rule"}), this.flag, this.arrangement, this.taps, this.still, this.back, this.flip, this.turned, this.crop, el("i", {className: "gap"}), this.mic, this.mixing, el("i", {className: "rule"}), ...this.switches, el("i", {className: "rule"}),
       tool("minus", "farther"), this.far, tool("plus", "closer"), tool("fit", "fit"), button("down", t("project.sheet.close"), () => this.sheet(null)));
     this.bars = [top, player, bar]; this.named();
     this.time = el("div", {className: "lanes"});
@@ -448,7 +453,7 @@ export class Editor {
     if (this.playing.dataset.icon !== String(playing)) { this.playing.dataset.icon = String(playing); this.playing.innerHTML = icon(playing ? "pause" : "play"); this.playing.title = this.playing.ariaLabel = t("studio.play"); }
     const clips = [...this.selected].map((id) => clipOf(this.project, id)), one = clips.length === 1 && clips[0], picture = clips.length && clips.every((clip) => trackOf(this.project, clip.track).kind === "picture"), {time} = this.playback;
     this.bin.disabled = !this.selected.size && !this.join; this.before.disabled = this.after.disabled = this.cut.disabled = this.save.disabled = this.playing.disabled = !length;
-    this.taps.disabled = !hasBeats(one);
+    this.taps.disabled = !hasBeats(one); this.arrangement.disabled = !length;
     this.still.disabled = one?.source?.kind !== "video" || time < one.start || time > endOf(one); this.back.disabled = one?.source?.kind !== "video" || Boolean(this.making); this.flip.disabled = this.turned.disabled = !picture; this.crop.disabled = !one || !picture;
     for (const node of this.switches) node.ariaPressed = this[{main: "magnet"}[node.dataset.does] || node.dataset.does];
     if (this.pointer.dataset.mode !== this.mode) { this.pointer.dataset.mode = this.mode; const name = this.mode === "cut" ? "blade" : "pointer"; this.pointer.innerHTML = icon(name); this.pointer.title = this.pointer.ariaLabel = `${t(`project.do.${name}`)} (${keysOf(name)})`; }
@@ -626,6 +631,26 @@ export class Editor {
   flagHere() {
     const {time} = this.playback, [id] = this.selected, clip = this.selected.size === 1 && clipOf(this.project, id), on = hasBeats(clip) && time >= clip.start && time <= endOf(clip);
     this.commit(on ? toggleBeat(this.project, id, time) : toggleMark(this.project, time), t("project.mark"));
+  }
+  /** Add song sections to the project ruler, independently of clip beat marks. */
+  arrangementMenu() {
+    const add = name => this.commit(markSection(this.project, this.playback.time, name), "Arrangement marker");
+    const layout = bars => {
+      const input = prompt("Tempo in BPM for a " + bars + "-bar 4/4 arrangement", "90");
+      if (input === null) return;
+      const bpm = Number(input);
+      if (!Number.isFinite(bpm) || bpm < 20 || bpm > 300) { this.say("Enter a tempo from 20 to 300 BPM."); return; }
+      const next = layoutSongMarks(this.project, bpm, bars);
+      if (!next) { this.say("This arrangement needs " + clock(Math.round(bars * RATE * 240 / bpm)) + " of timeline audio. Generate or add a longer beat first."); return; }
+      this.commit(next, "Song arrangement");
+    };
+    return [
+      ...["Intro", "Verse", "Hook", "Bridge", "Breakdown", "Outro"].map(name => [name + " at playhead", "flag", () => add(name)]),
+      ["Custom section at playhead…", "flag", () => { const name = prompt("Section name"); if (name?.trim()) add(name); }],
+      null,
+      ["32-bar song layout…", null, () => layout(32)],
+      ["64-bar song layout…", null, () => layout(64)]
+    ];
   }
   /** Mark the beats of the selected clip: `strong` those that begin a bar, `all` every one, null none. */
   async beats(which) {

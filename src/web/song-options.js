@@ -61,6 +61,12 @@ export function audioRows(fields) {
   });
 }
 
+/** Quick song lengths, filtered by the loaded model rather than promising unsupported lengths. */
+export function durationPresets(limits) {
+  if (!limits) return [];
+  return [30, 60, 120, 180, 240, 360, 600].filter(seconds => seconds >= Math.max(0, limits.min ?? 0) && seconds <= (limits.max ?? 600));
+}
+
 /** Whether a field holds something else than the model starts with. */
 export function changed(field, first) {
   if (field.type === "radio") return field.checked && !field.defaultChecked;
