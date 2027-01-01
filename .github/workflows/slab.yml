@@ -37,7 +37,7 @@ jobs:
           uv run --locked python -m unittest discover -s src/tests -t src -p "test_slab_phase2.py"
           uv run --locked python -m unittest discover -s src/tests -t src -p "test_slab_humanizer.py"
       - name: SLAB mixer clock and page tests
-        run: node --test src/tests/web/slab-engine.test.cjs src/tests/web/slab-sampler.test.cjs src/tests/web/slab-visuals.test.cjs src/tests/web/served-files.test.cjs src/tests/web/slab-mixer.browser.test.cjs
+        run: node --test src/tests/web/slab-engine.test.cjs src/tests/web/slab-sampler.test.cjs src/tests/web/slab-visuals.test.cjs src/tests/web/served-files.test.cjs src/tests/web/slab-mixer.browser.test.cjs src/tests/web/slab-arrangement.test.cjs
       - name: Native unit tests
         run: cargo test --locked
       - name: Build the Mac ARM64 CLI
