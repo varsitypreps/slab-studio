@@ -656,3 +656,6 @@ b[data-hand=ne] { left:100%; top:0; cursor:nesw-resize } b[data-hand=sw] { left:
 .project-trail[hidden] { display:none }
 .project-deck:has(> .project-trail:not([hidden])) { grid-template-rows:auto auto minmax(0,1fr) }
 #project[data-under] .project-deck:has(> .project-trail:not([hidden])) { grid-template-rows:auto auto minmax(96px,1fr) var(--lower,320px) }
+
+/* SLAB production-oriented timeline actions. */
+.project-bar .arrangement-menu { flex:none; padding:0 10px; white-space:nowrap; min-height:28px; }

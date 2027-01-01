@@ -12,7 +12,7 @@ import {setupProfile} from "/profile.js";
 import {Assistants} from "/assistants.js";
 import {LocalAi} from "/local-ai.js";
 import {SongWords} from "/song-words.js";
-import {audioRows, changed, modelOptions} from "/song-options.js";
+import {audioRows, changed, durationPresets, modelOptions} from "/song-options.js";
 import {Providers} from "/providers.js";
 import {EncoderSetup, missing as encoderMissing} from "/encoder.js";
 import {setupReport, showLogs, showProblem} from "/report.js";
@@ -3269,6 +3269,38 @@ const planRows=["duration","bpm","keyscale","timesignature","language"].map((nam
   row.before(home);
   return {row,home};
 });
+const lengthQuick = document.createElement("div");
+lengthQuick.className = "slab-length-presets";
+lengthQuick.setAttribute("aria-label", "Quick instrumental lengths");
+function showLengthPresets() {
+  const {duration, max_duration} = $("form").elements;
+  const row = duration.closest("[data-has]");
+  if (row.nextElementSibling !== lengthQuick) row.after(lengthQuick);
+  const choices = durationPresets(options.duration);
+  lengthQuick.hidden = row.hidden || !choices.length;
+  const signature = choices.join(",");
+  if (lengthQuick.dataset.choices !== signature) {
+    lengthQuick.dataset.choices = signature;
+    const title = document.createElement("span");
+    title.textContent = "Quick lengths";
+    lengthQuick.replaceChildren(title, ...choices.map(seconds => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "quiet";
+      button.textContent = seconds < 60 ? seconds + " sec" : seconds / 60 + " min";
+      button.dataset.seconds = String(seconds);
+      button.onclick = () => {
+        duration.value = String(seconds);
+        if (!max_duration.disabled && max_duration.value && Number(max_duration.value) < seconds)
+          max_duration.value = String(seconds);
+        duration.dispatchEvent(new Event("input", {bubbles: true}));
+      };
+      return button;
+    }));
+  }
+  for (const button of lengthQuick.querySelectorAll("button"))
+    button.setAttribute("aria-pressed", String(Number(duration.value) === Number(button.dataset.seconds)));
+}
 const FEW_OPTIONS=8;
 function showOptions() {
   planOpen||=Boolean($("plan-caption").value);
@@ -3278,6 +3310,7 @@ function showOptions() {
     if(inForm) { if(row.parentNode!==$("plan-values")) $("plan-values").append(row); }
     else if(home.nextSibling!==row) home.after(row);
   }
+  showLengthPresets();
   $("output-choice").hidden=!options.output||Boolean(reference);
   $("plan-row").hidden=!options.plan||Boolean(reference);
   $("plan-note").textContent=t(inForm?"plan.placed":"plan.hint");

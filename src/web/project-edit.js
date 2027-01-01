@@ -580,6 +580,37 @@ export function toggleMark(project, time, reach = RATE / 60) {
   return setMarks(project, found ? marks.filter((mark) => mark !== found) : [...marks, {id: newId(), time: at, name: ""}]);
 }
 
+/** Name a global arrangement marker without changing the selected clip's beat markers. */
+export function markSection(project, time, name, reach = RATE / 60) {
+  const at = samples(time), label = String(name || "").trim().slice(0, 80);
+  if (!label || !Number.isFinite(time)) return project;
+  const marks = marksOf(project), found = marks.find(mark => Math.abs(mark.time - at) <= reach);
+  return setMarks(project, found
+    ? marks.map(mark => mark.id === found.id ? {...mark, name: label} : mark)
+    : [...marks, {id: newId(), time: at, name: label}]);
+}
+
+/** Suggested 4/4 arrangement grids, not detected section boundaries. */
+export const SONG_LAYOUTS = {
+  32: [["Intro", 4], ["Hook 1", 8], ["Verse 1", 8], ["Hook 2", 8], ["Outro", 4]],
+  64: [["Intro", 4], ["Hook 1", 8], ["Verse 1", 16], ["Hook 2", 8], ["Verse 2", 16], ["Hook 3", 8], ["Outro", 4]],
+};
+export function layoutSongMarks(project, bpm, bars) {
+  const layout = SONG_LAYOUTS[bars];
+  if (!layout || !Number.isFinite(bpm) || bpm < 20 || bpm > 300) return null;
+  const samplesPerBar = RATE * 240 / bpm, end = Math.round(bars * samplesPerBar);
+  if (lengthOf(project) + RATE / 60 < end) return null;
+  const existing = marksOf(project), additions = [];
+  let bar = 0;
+  for (const [name, count] of layout) {
+    const time = Math.round(bar * samplesPerBar);
+    if (!existing.some(mark => Math.abs(mark.time - time) <= RATE / 60))
+      additions.push({id: newId(), time, name});
+    bar += count;
+  }
+  return setMarks(project, [...existing, ...additions]);
+}
+
 // The beats of a clip are samples of its source, so they stay on the music when it is cut, moved
 // or played faster.
 

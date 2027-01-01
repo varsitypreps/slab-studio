@@ -465,3 +465,9 @@ html.slab-studio input:focus {
 .sv-preview video { width:100%; height:100%; object-fit:contain; }
 .sv-actions a { color:var(--gold); }
 #sv-connection { font-size:13px; color:var(--dim); }
+
+.slab-length-presets { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:4px 0 10px; }
+.slab-length-presets[hidden] { display:none; }
+.slab-length-presets > span { width:100%; color:var(--muted,#a8a2b0); font-size:12px; }
+.slab-length-presets button { flex:0 0 auto; padding:4px 10px; font-size:12px; border:1px solid var(--line,#666); border-radius:8px; }
+.slab-length-presets button[aria-pressed="true"] { color:#fff; border-color:#c49cfc; background:#6337ad; }
